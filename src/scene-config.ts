@@ -25,7 +25,7 @@ const sceneConfig = {
         boundDimensions: false,
         cameraPoses: false,
         cameraInfo: false,
-        shBands: 3
+        shBands: 4
     },
     controls: {
         dampingFactor: 0.2,

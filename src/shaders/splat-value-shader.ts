@@ -19,9 +19,14 @@ const computeSplatValueWGSL = (bands: number, firstBinding = 1) => {
         declarations.push(`@group(0) @binding(${binding++}) var splatSH_8to11: texture_2d<u32>;`);
     }
     if (bands > 2) declarations.push(`@group(0) @binding(${binding++}) var splatSH_12to15: texture_2d<u32>;`);
+    if (bands > 3) {
+        declarations.push(`@group(0) @binding(${binding++}) var splatSH_16to19: texture_2d<u32>;`);
+        declarations.push(`@group(0) @binding(${binding++}) var splatSH_20to23: texture_2d<u32>;`);
+        declarations.push(`@group(0) @binding(${binding++}) var splatSH_24: texture_2d<u32>;`);
+    }
     declarations.push(`@group(0) @binding(${binding}) var<uniform> uniforms: SplatValueUniforms;`);
 
-    const coefficientCount = bands === 1 ? 3 : bands === 2 ? 8 : 15;
+    const coefficientCount = bands === 1 ? 3 : bands === 2 ? 8 : bands === 3 ? 15 : 24;
     const shFunctions =
         bands === 0
             ? ''
@@ -45,6 +50,17 @@ fn unpackSHTriplet(coeffIdx: i32, uv: vec2i) -> vec3f {
         bands > 2
             ? `else if (coeffIdx < 15) {
         packed = textureLoad(splatSH_12to15, uv, 0)[coeffIdx - 11];
+    }`
+            : ''
+    }
+    ${
+        bands > 3
+            ? `else if (coeffIdx < 19) {
+        packed = textureLoad(splatSH_16to19, uv, 0)[coeffIdx - 15];
+    } else if (coeffIdx < 23) {
+        packed = textureLoad(splatSH_20to23, uv, 0)[coeffIdx - 19];
+    } else if (coeffIdx < 24) {
+        packed = textureLoad(splatSH_24, uv, 0).x;
     }`
             : ''
     }
@@ -98,13 +114,26 @@ fn evaluateSH(s: SplatValue) -> vec3f {
         + coefficients[14] * (-0.5900435899266435 * direction.x * (xx - 3.0 * yy));`
             : ''
     }
+    ${
+        bands > 3
+            ? `result += coefficients[15] * (2.5033429417967046 * xy * (xx - yy))
+        + coefficients[16] * (-1.7701307697799304 * yz * (3.0 * xx - yy))
+        + coefficients[17] * (0.9461746957575601 * xy * (7.0 * zz - 1.0))
+        + coefficients[18] * (-0.6690465435572892 * yz * (7.0 * zz - 3.0))
+        + coefficients[19] * (0.10578554691520431 * (zz * (35.0 * zz - 30.0) + 3.0))
+        + coefficients[20] * (-0.6690465435572892 * xz * (7.0 * zz - 3.0))
+        + coefficients[21] * (0.47308734787878004 * (xx - yy) * (7.0 * zz - 1.0))
+        + coefficients[22] * (-1.7701307697799304 * xz * (xx - 3.0 * yy))
+        + coefficients[23] * (0.6258357354491761 * (xx * (xx - 3.0 * yy) - yy * (3.0 * xx - yy)));`
+            : ''
+    }
     return result;
 }`;
 
     const shDispatch =
         bands === 0
             ? ''
-            : `else if (uniforms.propMode >= 21 && uniforms.propMode <= 65) {
+            : `else if (uniforms.propMode >= 21 && uniforms.propMode <= 92) {
         value = readSHCoeff(s, uniforms.propMode - 21);
     }`;
 
@@ -244,8 +273,8 @@ fn computeSplatValue(index: u32, valueOut: ptr<function, f32>, selectedOut: ptr<
         let hsv = rgbToHsv(clamp(readFinalColor(s), vec3f(0.0), vec3f(1.0)));
         value = hsv[uniforms.propMode - 18];
         if (uniforms.propMode == 18) { value *= 360.0; }
-    } ${shDispatch} else if (uniforms.propMode >= 66 && uniforms.propMode <= 68) {
-        value = (textureLoad(splatColor, s.uv, 0).rgb[uniforms.propMode - 66] - 0.5) / 0.28209479177387814;
+    } ${shDispatch} else if (uniforms.propMode >= 93 && uniforms.propMode <= 95) {
+        value = (textureLoad(splatColor, s.uv, 0).rgb[uniforms.propMode - 93] - 0.5) / 0.28209479177387814;
     }
     if (uniforms.logBins != 0u) {
         value = signedLog1p(value);

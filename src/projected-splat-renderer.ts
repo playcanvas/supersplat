@@ -85,7 +85,7 @@ const ID_KEY_SIZE = 29;
 // centres mode, x-ray off: the share of a gaussian, weighted by its falloff,
 // that must be unoccluded for its centre to show and be picked (see
 // projectedSplatVisibilitySample)
-const VISIBLE_CUTOFF = 0.15;
+const VISIBLE_CUTOFF = 0.3;
 
 // the contribution cull on stochastic frames steps from zero to this floor and
 // never above this ceiling (alpha * area in pixels), at most once per interval:

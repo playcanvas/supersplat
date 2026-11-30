@@ -11,7 +11,7 @@ fn evaluateSH(sourceUv: vec2i, direction: vec3f) -> vec3f {
 }`;
     }
 
-    const count = bands === 1 ? 3 : bands === 2 ? 8 : 15;
+    const count = bands === 1 ? 3 : bands === 2 ? 8 : bands === 3 ? 15 : 24;
     const loads = [
         `let first = textureLoad(splatSH_1to3, sourceUv, 0);
     let scale = bitcast<f32>(first.x);
@@ -47,6 +47,20 @@ fn evaluateSH(sourceUv: vec2i, direction: vec3f) -> vec3f {
     coefficients[14] = unpack111011s(fourth.w);`;
     }
 
+    if (bands > 3) {
+        loads.push(`let fifth = textureLoad(splatSH_16to19, sourceUv, 0);
+    coefficients[15] = unpack111011s(fifth.x);
+    coefficients[16] = unpack111011s(fifth.y);
+    coefficients[17] = unpack111011s(fifth.z);
+    coefficients[18] = unpack111011s(fifth.w);
+    let sixth = textureLoad(splatSH_20to23, sourceUv, 0);
+    coefficients[19] = unpack111011s(sixth.x);
+    coefficients[20] = unpack111011s(sixth.y);
+    coefficients[21] = unpack111011s(sixth.z);
+    coefficients[22] = unpack111011s(sixth.w);
+    coefficients[23] = unpack111011s(textureLoad(splatSH_24, sourceUv, 0).x);`);
+    }
+
     const band2 =
         bands > 1
             ? `
@@ -75,6 +89,20 @@ fn evaluateSH(sourceUv: vec2i, direction: vec3f) -> vec3f {
         + coefficients[14] * (-0.5900435899266435 * direction.x * (xx - 3.0 * yy));`
             : '';
 
+    const band4 =
+        bands > 3
+            ? `
+    result += coefficients[15] * (2.5033429417967046 * xy * (xx - yy))
+        + coefficients[16] * (-1.7701307697799304 * yz * (3.0 * xx - yy))
+        + coefficients[17] * (0.9461746957575601 * xy * (7.0 * zz - 1.0))
+        + coefficients[18] * (-0.6690465435572892 * yz * (7.0 * zz - 3.0))
+        + coefficients[19] * (0.10578554691520431 * (zz * (35.0 * zz - 30.0) + 3.0))
+        + coefficients[20] * (-0.6690465435572892 * xz * (7.0 * zz - 3.0))
+        + coefficients[21] * (0.47308734787878004 * (xx - yy) * (7.0 * zz - 1.0))
+        + coefficients[22] * (-1.7701307697799304 * xz * (xx - 3.0 * yy))
+        + coefficients[23] * (0.6258357354491761 * (xx * (xx - 3.0 * yy) - yy * (3.0 * xx - yy)));`
+            : '';
+
     return `
 fn unpack111011s(bits: u32) -> vec3f {
     let value = vec3u((vec3u(bits) >> vec3u(21u, 11u, 0u)) & vec3u(0x7ffu, 0x3ffu, 0x7ffu));
@@ -88,7 +116,7 @@ fn evaluateSH(sourceUv: vec2i, direction: vec3f) -> vec3f {
         -coefficients[0] * direction.y
         + coefficients[1] * direction.z
         - coefficients[2] * direction.x
-    );${band2}${band3}
+    );${band2}${band3}${band4}
     return result * scale;
 }`;
 };
@@ -208,7 +236,8 @@ fn turbo(x: f32) -> vec3f {
 ${bands > 0 ? '@group(0) @binding(14) var splatSH_1to3: texture_2d<u32>;' : ''}
 ${bands > 1 ? '@group(0) @binding(15) var splatSH_4to7: texture_2d<u32>;\n@group(0) @binding(16) var splatSH_8to11: texture_2d<u32>;' : ''}
 ${bands > 2 ? '@group(0) @binding(17) var splatSH_12to15: texture_2d<u32>;' : ''}
-@group(0) @binding(${14 + (bands > 0 ? 1 : 0) + (bands > 1 ? 2 : 0) + (bands > 2 ? 1 : 0)}) var<uniform> uniforms: ProjectorUniforms;
+${bands > 3 ? '@group(0) @binding(18) var splatSH_16to19: texture_2d<u32>;\n@group(0) @binding(19) var splatSH_20to23: texture_2d<u32>;\n@group(0) @binding(20) var splatSH_24: texture_2d<u32>;' : ''}
+@group(0) @binding(${14 + (bands > 0 ? 1 : 0) + (bands > 1 ? 2 : 0) + (bands > 2 ? 1 : 0) + (bands > 3 ? 3 : 0)}) var<uniform> uniforms: ProjectorUniforms;
 
 ${shCode(bands)}
 ${indexToUvWGSL('sourceCoord', 'uniforms.sourceWidth')}

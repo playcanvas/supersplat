@@ -57,7 +57,7 @@ type ViewerExportSettings = {
     events?: Events;
 };
 
-const shBandCoeffs = [0, 3, 8, 15];
+const shBandCoeffs = [0, 3, 8, 15, 24];
 
 // calculate splat transforms on demand and cache the result for next time
 class SplatTransformCache {
@@ -174,7 +174,7 @@ class ColorGradeCache {
 
 // Number of f_rest_* SH coefficients per band level (mirrors splat-transform's
 // SH_REST_COUNTS; that constant isn't exported from the package root).
-const SH_REST_COUNTS: Record<number, number> = { 0: 0, 1: 9, 2: 24, 3: 45 };
+const SH_REST_COUNTS: Record<number, number> = { 0: 0, 1: 9, 2: 24, 3: 45, 4: 72 };
 
 // Gaussians per chunk when streaming a scene to splat-transform. Chosen to
 // bound the transient working set (input layer buffers + writer output buffer)

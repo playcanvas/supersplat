@@ -21,7 +21,7 @@ import type { Splat } from '../splat';
 
 const identity = new Mat4();
 const zeroVec3 = new Vec3();
-const SH_NUM_COEFFS = [0, 3, 8, 15];
+const SH_NUM_COEFFS = [0, 3, 8, 15, 24];
 
 type SplatValueOptions = {
     entityMatrix?: Mat4;
@@ -73,6 +73,11 @@ const createSplatValueTextureFormats = (bands: number) => {
         formats.push(uintTexture('splatSH_8to11'));
     }
     if (bands > 2) formats.push(uintTexture('splatSH_12to15'));
+    if (bands > 3) {
+        formats.push(uintTexture('splatSH_16to19'));
+        formats.push(uintTexture('splatSH_20to23'));
+        formats.push(uintTexture('splatSH_24'));
+    }
     return formats;
 };
 
@@ -109,6 +114,11 @@ const setSplatValueParameters = (
         compute.setParameter('splatSH_8to11', resource.getTexture('splatSH_8to11'));
     }
     if (bands > 2) compute.setParameter('splatSH_12to15', resource.getTexture('splatSH_12to15'));
+    if (bands > 3) {
+        compute.setParameter('splatSH_16to19', resource.getTexture('splatSH_16to19'));
+        compute.setParameter('splatSH_20to23', resource.getTexture('splatSH_20to23'));
+        compute.setParameter('splatSH_24', resource.getTexture('splatSH_24'));
+    }
 
     compute.setParameter('sourceWidth', transformA.width);
     // the iteration domain is instances, not static rows

@@ -604,6 +604,17 @@ class ProjectedSplatRenderer {
                 new BindTextureFormat('splatSH_12to15', SHADERSTAGE_COMPUTE, undefined, SAMPLETYPE_UINT, false)
             );
         }
+        if (bands > 3) {
+            textureFormats.push(
+                new BindTextureFormat('splatSH_16to19', SHADERSTAGE_COMPUTE, undefined, SAMPLETYPE_UINT, false)
+            );
+            textureFormats.push(
+                new BindTextureFormat('splatSH_20to23', SHADERSTAGE_COMPUTE, undefined, SAMPLETYPE_UINT, false)
+            );
+            textureFormats.push(
+                new BindTextureFormat('splatSH_24', SHADERSTAGE_COMPUTE, undefined, SAMPLETYPE_UINT, false)
+            );
+        }
 
         const uniformBufferFormat = new UniformBufferFormat(this.device, [
             new UniformFormat('numSplats', UNIFORMTYPE_UINT),
@@ -1204,6 +1215,11 @@ class ProjectedSplatRenderer {
             }
             if (bands > 2) {
                 compute.setParameter('splatSH_12to15', resource.getTexture('splatSH_12to15'));
+            }
+            if (bands > 3) {
+                compute.setParameter('splatSH_16to19', resource.getTexture('splatSH_16to19'));
+                compute.setParameter('splatSH_20to23', resource.getTexture('splatSH_20to23'));
+                compute.setParameter('splatSH_24', resource.getTexture('splatSH_24'));
             }
 
             compute.setParameter('numSplats', placement.count);

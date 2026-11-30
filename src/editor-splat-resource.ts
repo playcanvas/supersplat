@@ -24,7 +24,7 @@ import {
 import { PermutedChunkSource } from './io';
 import type { BlobReadSource } from './io';
 
-const SH_REST_COUNTS = [0, 9, 24, 45];
+const SH_REST_COUNTS = [0, 9, 24, 45, 72];
 
 // Stages of EditorSplatResource.upload after the read sweep. Both block the
 // main thread, so the UI is given a frame to paint the announcement first.
@@ -108,6 +108,11 @@ class EditorSplatResource extends GSplatContainer {
                 streams.push({ name: 'splatSH_8to11', format: shBands > 2 ? PIXELFORMAT_RGBA32U : PIXELFORMAT_R32U });
                 if (shBands > 2) {
                     streams.push({ name: 'splatSH_12to15', format: PIXELFORMAT_RGBA32U });
+                    if (shBands > 3) {
+                        streams.push({ name: 'splatSH_16to19', format: PIXELFORMAT_RGBA32U });
+                        streams.push({ name: 'splatSH_20to23', format: PIXELFORMAT_RGBA32U });
+                        streams.push({ name: 'splatSH_24', format: PIXELFORMAT_R32U });
+                    }
                 }
             }
         }
@@ -359,6 +364,11 @@ class EditorSplatResource extends GSplatContainer {
                 });
                 if (wide) {
                     shDefs.push({ name: 'splatSH_12to15', firstCoeff: 12, coeffCount: 4, components: 4 });
+                    if (shBands > 3) {
+                        shDefs.push({ name: 'splatSH_16to19', firstCoeff: 16, coeffCount: 4, components: 4 });
+                        shDefs.push({ name: 'splatSH_20to23', firstCoeff: 20, coeffCount: 4, components: 4 });
+                        shDefs.push({ name: 'splatSH_24', firstCoeff: 24, coeffCount: 1, components: 1 });
+                    }
                 }
             }
         }

@@ -219,9 +219,9 @@ class SettingsPanel extends Container {
         const shBandsSlider = new SliderInput({
             class: 'settings-panel-row-slider',
             min: 0,
-            max: 3,
+            max: 4,
             precision: 0,
-            value: 3
+            value: 4
         });
 
         shBandsRow.append(shBandsLabel);

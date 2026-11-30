@@ -41,7 +41,7 @@ const isPositionDependentMode = (mode: number) => {
         isFinalColorMode(mode)
     );
 };
-// ColorGrade-dependent. f_dc_* (raw DC, modes 66..68) bypasses ColorGrade.
+// ColorGrade-dependent. f_dc_* (raw DC, modes 93..95) bypasses ColorGrade.
 const isColorGradeDependentMode = (mode: number) => mode === 8 /* opacity */ || isFinalColorMode(mode);
 
 // every input that can require a histogram refresh. subscribers update one

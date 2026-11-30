@@ -3,7 +3,7 @@
 //
 // modes 5..7 and 18..20 read the final on-screen color (DC + evaluated SH for
 // the current view direction), so they are camera-dependent.
-// modes 66..68 read the raw f_dc_N coefficients reconstructed from the
+// modes 93..95 read the raw f_dc_N coefficients reconstructed from the
 // already-decoded splatColor texture.
 const PROP_MODE: Record<string, number> = {
     x: 0,
@@ -27,15 +27,15 @@ const PROP_MODE: Record<string, number> = {
     hue: 18,
     saturation: 19,
     value: 20,
-    f_dc_0: 66,
-    f_dc_1: 67,
-    f_dc_2: 68
+    f_dc_0: 93,
+    f_dc_1: 94,
+    f_dc_2: 95
 };
 
-// f_rest_N maps to mode (21 + N). max 45 SH coefficients (shBands 3).
+// f_rest_N maps to mode (21 + N). max 72 SH coefficients (shBands 4).
 const F_REST_BASE_MODE = 21;
 
-const SH_NUM_COEFFS: Record<number, number> = { 0: 0, 1: 3, 2: 8, 3: 15 };
+const SH_NUM_COEFFS: Record<number, number> = { 0: 0, 1: 3, 2: 8, 3: 15, 4: 24 };
 
 const propModeFor = (prop: string): number | undefined => {
     if (Object.hasOwn(PROP_MODE, prop)) return PROP_MODE[prop];

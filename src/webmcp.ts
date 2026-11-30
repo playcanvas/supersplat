@@ -679,7 +679,7 @@ const createWebMCPTools = (editor: EditorAPI): Tool[] => {
         {
             background: array(number('Channel', 0, 1), 3, 'RGB background.'),
             showGrid: boolean('Show grid.'),
-            shBands: integer('Rendered SH bands.', 0, 3),
+            shBands: integer('Rendered SH bands.', 0, 4),
             tonemapping: enumeration(['linear', 'neutral', 'aces', 'aces2', 'filmic', 'hejl'], 'Tone mapping.'),
             mode: enumeration(
                 ['centers', 'rings'],
@@ -891,7 +891,7 @@ const createWebMCPTools = (editor: EditorAPI): Tool[] => {
             filename: string('Download filename with matching extension.', 256),
             scope: enumeration(['selection', 'layer', 'visible_layers'], 'Export scope.'),
             layer,
-            shBands: integer('Output SH bands.', 0, 3),
+            shBands: integer('Output SH bands.', 0, 4),
             sogIterations: integer('SOG compression iterations; default 10.', 1, 100),
             spzVersion: integer('SPZ version, 3 or 4; default 4.', 3, 4)
         },

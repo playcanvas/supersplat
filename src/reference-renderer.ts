@@ -42,6 +42,10 @@ import type { Splat } from './splat';
 // the editor input's per-part constants, see EditorPart below
 const PART_FLOATS = 24;
 
+// bytes per gaussian of the rasterizer's largest working buffer (its cache
+// record), which one storage binding must hold for the whole scene
+const CACHE_RECORD_BYTES = 44;
+
 // SH texture bindings per band count, in binding order
 const SH_TEXTURES = [
     'splatSH_1to3',
@@ -405,6 +409,16 @@ class ReferenceRenderer {
     // the per-part constants refreshed
     async sync() {
         const splats = this.visibleSplats();
+        // fail with the reason up front rather than a WebGPU binding error mid-render
+        const limits = (this.device as GraphicsDevice & { limits?: GPUSupportedLimits }).limits;
+        const maxBytes = Math.min(limits?.maxStorageBufferBindingSize ?? 2 ** 27, limits?.maxBufferSize ?? 2 ** 28);
+        const maxSplats = Math.floor(maxBytes / CACHE_RECORD_BYTES);
+        const total = splats.reduce((sum, splat) => sum + splat.numSplats, 0);
+        if (total > maxSplats) {
+            throw new Error(
+                `This GPU can render at most ${maxSplats.toLocaleString()} splats here, and the visible layers hold ${total.toLocaleString()}. Hide some layers and try again.`
+            );
+        }
         // every layer's full colour detail: the viewport's SH band limit only
         // speeds the viewport up
         const bands = splats.reduce((max, splat) => Math.max(max, splat.resource.shBands), 0);

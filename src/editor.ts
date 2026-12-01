@@ -1343,7 +1343,8 @@ const registerEditorEvents = (events: Events, editHistory: EditHistory, scene: S
             events.fire('setUnselectedClr', unselectedClr);
         }
         if (docView.lockedColor) events.fire('setLockedClr', new Color(docView.lockedColor));
-        events.fire('camera.setTonemapping', docView.toneMapping ?? scene.config.camera.toneMapping);
+        // older documents keep it on the camera, restored just before
+        events.fire('camera.setTonemapping', docView.toneMapping ?? events.invoke('camera.tonemapping'));
         // documents from before the setting were authored with 'auto'
         events.fire('view.setAntiAlias', docView.antiAlias ?? 'auto');
         events.fire('camera.setLens', { ...defaultLens(), ...docView.lens });

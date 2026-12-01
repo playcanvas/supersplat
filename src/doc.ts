@@ -208,8 +208,11 @@ const registerDocEvents = (scene: Scene, events: Events) => {
 
             events.invoke('docDeserialize.timeline', document.timeline);
             events.invoke('docDeserialize.poseSets', document.poseSets, document.camera?.fov);
-            events.invoke('docDeserialize.view', document.view);
+            // the camera before the view settings: older documents keep the tone
+            // mapping on the camera only, and the view settings, which take the
+            // clean snapshot, fall back to it
             scene.camera.docDeserialize(document.camera);
+            events.invoke('docDeserialize.view', document.view);
 
             // refresh the pivot to reflect the loaded transform
             const currentSelection = events.invoke('selection');

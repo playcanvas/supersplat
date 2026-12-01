@@ -165,7 +165,12 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
             const tolerance = 1e-4 * Math.max(1e-3, track.position.distance(track.target));
             const off = (a: { x: number; y: number; z: number }, b: Vec3) =>
                 Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) > tolerance;
-            return !off(camera.position, track.position) && !off(camera.target, track.target);
+            // the field of view too: changing it keeps the position and target
+            return (
+                !off(camera.position, track.position) &&
+                !off(camera.target, track.target) &&
+                Math.abs(camera.fov - track.fov) <= 1e-3
+            );
         })();
         const motion = shutterFrames > 0 && onTrack;
         const poseAt = (t: number): CameraPose => {
@@ -319,7 +324,12 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
             const data = new Uint8Array(width * height * 4);
 
             const renderer = createReferenceRenderer(width, height, is360, transparentBg);
+            // keep playback from swapping a sequence frame (and destroying the
+            // resources the render binds) between its samples, and let a frame
+            // already loading land before binding
+            events.invoke('sequence.suspendPlayback');
             try {
+                await events.invoke('sequence.idle');
                 await renderer.sync();
                 // the lens as the render preview uses it: depth of field, and
                 // one animation frame's shutter when the camera moves
@@ -333,6 +343,7 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
                 data.set(frame.pixels);
             } finally {
                 renderer.destroy();
+                events.invoke('sequence.resumePlayback');
             }
 
             let bytes: Uint8Array<ArrayBuffer>;

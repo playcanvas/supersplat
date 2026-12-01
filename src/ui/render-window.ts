@@ -7,6 +7,7 @@ import { i18n } from './localization';
 import closeSvg from './svg/close.svg';
 import downloadSvg from './svg/download.svg';
 import popOutSvg from './svg/pop-out.svg';
+import refreshSvg from './svg/reset.svg';
 import type { Tooltips } from './tooltips';
 
 const createSvg = (svgString: string) => {
@@ -113,6 +114,10 @@ class RenderWindow extends Container {
             input.step = '1';
         });
         const lensButton = el('button', 'render-window-button active', toolbar);
+        // auto update (on: re-render as the view settles) or manual refresh
+        const autoButton = el('button', 'render-window-button active', toolbar);
+        const refreshButton = el('button', 'render-window-button render-window-icon-button', toolbar);
+        refreshButton.appendChild(createSvg(refreshSvg));
         el('span', 'render-window-spacer', toolbar);
         const zoomLabel = el('span', 'render-window-zoom', toolbar);
         const fitButton = el('button', 'render-window-button', toolbar);
@@ -148,6 +153,9 @@ class RenderWindow extends Container {
             downloadButton.title = i18n.t('panel.render-preview.download');
             lensButton.textContent = i18n.t('panel.render-preview.camera');
             lensButton.title = i18n.t('panel.render-preview.camera.tooltip');
+            autoButton.textContent = i18n.t('panel.render-preview.auto');
+            autoButton.title = i18n.t('panel.render-preview.auto.tooltip');
+            refreshButton.title = i18n.t('panel.render-preview.refresh');
         }, this);
 
         // the camera strip: the camera's settings - field of view, tone mapping
@@ -597,23 +605,46 @@ class RenderWindow extends Container {
             }
         };
 
-        // something changed: abort what is rendering, render again on the next settle
-        const restart = () => {
+        // abort what is rendering and render again after `delay`
+        const restart = (delay = SETTLE_MS) => {
             controller?.abort();
             controller = null;
             clearTimeout(timer);
             timer = 0;
             resetProgress();
             if (open) {
-                timer = window.setTimeout(render, SETTLE_MS);
+                timer = window.setTimeout(render, delay);
             }
         };
 
+        // auto update re-renders once a change settles; manual waits for
+        // Refresh, which lights up while the image is out of date
+        let auto = true;
+        const setStale = (stale: boolean) => refreshButton.classList.toggle('active', stale);
+        const changed = () => {
+            if (!open) return;
+            if (auto) {
+                restart();
+            } else {
+                setStale(true);
+            }
+        };
+        const refresh = () => {
+            setStale(false);
+            restart(0);
+        };
+        autoButton.addEventListener('click', () => {
+            auto = !auto;
+            autoButton.classList.toggle('active', auto);
+            if (auto && refreshButton.classList.contains('active')) refresh();
+        });
+        refreshButton.addEventListener('click', refresh);
+
         sizeSelect.addEventListener('change', () => {
             syncSizeFields();
-            restart();
+            changed();
         });
-        [widthInput, heightInput].forEach((input) => input.addEventListener('change', restart));
+        [widthInput, heightInput].forEach((input) => input.addEventListener('change', changed));
 
         // the view's size sets the render's when it fits the window; otherwise
         // only the layout follows it
@@ -626,7 +657,7 @@ class RenderWindow extends Container {
             // closed, it waits for setVisible (the viewport's size may not exist yet)
             if (open && sizeSelect.value === 'window') {
                 syncSizeFields();
-                restart();
+                changed();
             }
         };
         new ResizeObserver(checkSize).observe(view);
@@ -726,6 +757,8 @@ class RenderWindow extends Container {
                 antiAlias.value = events.invoke('view.antiAlias');
             }
             syncSizeFields();
+            // opening renders once, whatever the update mode
+            setStale(false);
             restart();
             if (!visible) {
                 // free the renderer's working buffers once the last render has unwound
@@ -739,13 +772,39 @@ class RenderWindow extends Container {
         events.function('renderWindow.visible', () => open);
         events.on('renderWindow.setVisible', setVisible);
         events.on('renderWindow.toggleVisible', () => setVisible(!open));
-        events.on('scene.viewChanged', () => {
-            if (open) restart();
-        });
-        ['camera.lens', 'camera.tonemapping'].forEach((name) => {
-            events.on(name, () => {
-                if (open) restart();
-            });
+        ['scene.viewChanged', 'camera.lens', 'camera.tonemapping'].forEach((name) => events.on(name, changed));
+
+        // resize from the corner handle (the CSS resize grip doesn't show in
+        // every browser), kept inside the canvas container
+        const resizeHandle = el('div', 'render-window-resize', this.dom);
+        resizeHandle.addEventListener('pointerdown', (event: PointerEvent) => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            const parent = this.dom.parentElement.getBoundingClientRect();
+            const rect = this.dom.getBoundingClientRect();
+            const style = getComputedStyle(this.dom);
+            const minWidth = parseFloat(style.minWidth) || 0;
+            const minHeight = parseFloat(style.minHeight) || 0;
+            const startX = event.clientX;
+            const startY = event.clientY;
+            resizeHandle.setPointerCapture(event.pointerId);
+            const move = (e: PointerEvent) => {
+                const width = Math.min(Math.max(minWidth, rect.width + e.clientX - startX), parent.right - rect.left);
+                const height = Math.min(
+                    Math.max(minHeight, rect.height + e.clientY - startY),
+                    parent.bottom - rect.top
+                );
+                this.dom.style.width = `${width}px`;
+                this.dom.style.height = `${height}px`;
+            };
+            const up = () => {
+                resizeHandle.removeEventListener('pointermove', move);
+                resizeHandle.removeEventListener('pointerup', up);
+                resizeHandle.removeEventListener('pointercancel', up);
+            };
+            resizeHandle.addEventListener('pointermove', move);
+            resizeHandle.addEventListener('pointerup', up);
+            resizeHandle.addEventListener('pointercancel', up);
         });
     }
 }

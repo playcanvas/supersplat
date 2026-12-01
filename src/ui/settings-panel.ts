@@ -378,10 +378,10 @@ class SettingsPanel extends Container {
         this.append(antiAlias.row);
         // how the viewport draws, for speed: renders ignore these
         this.append(sectionHeader('panel.settings.section-viewport'));
+        this.append(stochasticRow);
+        this.append(sortMode.row);
         this.append(shBands.row);
         this.append(minSplatSizeRow);
-        this.append(sortMode.row);
-        this.append(stochasticRow);
         this.append(sectionHeader('panel.settings.section-navigation'));
         this.append(cameraFlySpeedRow);
         this.append(fovDollyRow);

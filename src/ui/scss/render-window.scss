@@ -2,7 +2,8 @@
 @use 'layout.scss' as *;
 
 // the render preview: floats over the viewport beside the scene panel,
-// dragged by its header and resized from its corner
+// dragged by its header and resized from its corner handle. Outlined, since
+// its image is another view of the scene behind it
 #render-window {
     top: $edge + $menu-height + 28px;
     left: $edge + 320px + $panel-gap;
@@ -12,7 +13,9 @@
     min-height: 220px;
     display: flex;
     flex-direction: column;
-    resize: both;
+    box-shadow:
+        0 0 0 1px rgba(255, 255, 255, 0.25),
+        0 6px 20px rgba(0, 0, 0, 0.5);
 
     &.pcui-hidden {
         display: none;
@@ -30,6 +33,36 @@
     & > .render-window-content {
         flex-grow: 1;
         min-height: 0;
+    }
+
+    // the corner resize handle: three diagonal grip lines
+    & > .render-window-resize {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        width: 16px;
+        height: 16px;
+        cursor: nwse-resize;
+        touch-action: none;
+        background: linear-gradient(
+            135deg,
+            transparent 50%,
+            rgba(255, 255, 255, 0.5) 50%,
+            rgba(255, 255, 255, 0.5) 56%,
+            transparent 56%,
+            transparent 68%,
+            rgba(255, 255, 255, 0.5) 68%,
+            rgba(255, 255, 255, 0.5) 74%,
+            transparent 74%,
+            transparent 86%,
+            rgba(255, 255, 255, 0.5) 86%,
+            rgba(255, 255, 255, 0.5) 92%,
+            transparent 92%
+        );
+
+        &:hover {
+            background-color: rgba(255, 102, 0, 0.25);
+        }
     }
 }
 

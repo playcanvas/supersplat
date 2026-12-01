@@ -39,16 +39,16 @@ const MAX_ZOOM = 16;
  * floating, resizable window showing the current view through the reference
  * renderer with the camera's lens, while the viewport stays live and editable
  * underneath. Once the view settles it renders at the chosen size - fitted to
- * the window, the viewport's, a preset or typed - showing the frame as it
- * sharpens with a small progress bar. Any change to what the viewport shows
+ * the window, the viewport's, a preset (landscape or portrait) or typed -
+ * showing the frame as it sharpens with a small progress bar. That size is
+ * also the output size of the image and video exports (`render.outputSize`). Any change to what the viewport shows
  * (`scene.viewChanged`), to the lens or to the size aborts a render in flight
  * and renders again on the next settle; the last image stays up meanwhile.
  * The image zooms with the wheel (about the cursor), pans by dragging, and
  * downloads as a PNG at full size. The window is dragged by its header and
  * resized from its corner; the header's pop-out button moves the toolbar and
- * image into a browser window of their own - Picture-in-Picture where the
- * browser has it, otherwise a popup (rendering still happens here,
- * only the pixels are drawn there), and closing that window docks them back.
+ * image into a popup browser window of their own (rendering still happens
+ * here, only the pixels are drawn there), and closing that window docks them back.
  * The toolbar uses plain form controls so it works in either window.
  */
 class RenderWindow extends Container {
@@ -113,6 +113,10 @@ class RenderWindow extends Container {
             input.max = `${MAX_SIZE}`;
             input.step = '1';
         });
+        // portrait: the presets with width and height swapped
+        const portraitButton = el('button', 'render-window-button', toolbar);
+        // only the presets have an orientation to flip (Fit Window is the default)
+        portraitButton.disabled = true;
         const lensButton = el('button', 'render-window-button active', toolbar);
         // auto update (on: re-render as the view settles) or manual refresh
         const autoButton = el('button', 'render-window-button active', toolbar);
@@ -151,6 +155,8 @@ class RenderWindow extends Container {
             fitButton.title = i18n.t('panel.render-preview.zoom-fit.tooltip');
             actualButton.title = i18n.t('panel.render-preview.zoom-actual');
             downloadButton.title = i18n.t('panel.render-preview.download');
+            portraitButton.textContent = i18n.t('panel.render-preview.portrait');
+            portraitButton.title = i18n.t('panel.render-preview.portrait.tooltip');
             lensButton.textContent = i18n.t('panel.render-preview.camera');
             lensButton.title = i18n.t('panel.render-preview.camera.tooltip');
             autoButton.textContent = i18n.t('panel.render-preview.auto');
@@ -529,33 +535,43 @@ class RenderWindow extends Container {
             }, 'image/png');
         });
 
-        // the size the next render takes
-        const renderSize = (): [number, number] => {
+        let portrait = false;
+
+        // the size the next render takes; `fitted` is false for the exports,
+        // which render Fit Window at the viewport's size (the same framing)
+        const renderSize = (fitted = true): [number, number] => {
             const mode = sizeSelect.value as SizeMode;
             // the viewport's size (a hidden canvas reports 0)
             const target = events.invoke('targetSize') as { width: number; height: number };
             const tw = Math.max(16, target.width);
             const th = Math.max(16, target.height);
-            if (mode === 'window') {
+            if (mode === 'window' && fitted) {
                 // the viewport's aspect, fitted inside the view
                 const dpr = viewWindow().devicePixelRatio;
                 const scale = Math.min((view.clientWidth * dpr) / tw, (view.clientHeight * dpr) / th);
                 return [Math.max(16, Math.round(tw * scale)), Math.max(16, Math.round(th * scale))];
             }
-            if (mode === 'viewport') return [tw, th];
+            if (mode === 'window' || mode === 'viewport') return [tw, th];
             if (mode === 'custom') {
                 const read = (input: HTMLInputElement) =>
                     Math.min(MAX_SIZE, Math.max(16, Math.round(Number(input.value) || 16)));
                 return [read(widthInput), read(heightInput)];
             }
-            return PRESET_SIZES[mode];
+            const [w, h] = PRESET_SIZES[mode];
+            return portrait ? [h, w] : [w, h];
         };
+
+        events.function('render.outputSize', () => {
+            const [width, height] = renderSize(false);
+            return { width, height };
+        });
 
         // the size fields show the size in use; they are typed only in custom
         const syncSizeFields = () => {
             const custom = sizeSelect.value === 'custom';
             widthInput.disabled = !custom;
             heightInput.disabled = !custom;
+            portraitButton.disabled = !(sizeSelect.value in PRESET_SIZES);
             if (!custom) {
                 const [w, h] = renderSize();
                 widthInput.value = `${w}`;
@@ -645,6 +661,12 @@ class RenderWindow extends Container {
             changed();
         });
         [widthInput, heightInput].forEach((input) => input.addEventListener('change', changed));
+        portraitButton.addEventListener('click', () => {
+            portrait = !portrait;
+            portraitButton.classList.toggle('active', portrait);
+            syncSizeFields();
+            changed();
+        });
 
         // the view's size sets the render's when it fits the window; otherwise
         // only the layout follows it
@@ -662,8 +684,8 @@ class RenderWindow extends Container {
         };
         new ResizeObserver(checkSize).observe(view);
 
-        // popped out: the toolbar and image live in their own browser window
-        // (Picture-in-Picture or a popup) until it closes
+        // popped out: the toolbar and image live in their own popup window
+        // until it closes
         let popup: Window | null = null;
 
         const dock = () => {
@@ -676,46 +698,22 @@ class RenderWindow extends Container {
             checkSize();
         };
 
-        // Picture-in-Picture where the browser has it (Chrome and Edge): no
-        // address bar, and it stays on top of the editor. A popup elsewhere,
-        // or when Picture-in-Picture is refused (it is not allowed in iframes)
-        const pictureInPicture = (
-            window as unknown as {
-                documentPictureInPicture?: {
-                    requestWindow(options: { width: number; height: number }): Promise<Window>;
-                };
-            }
-        ).documentPictureInPicture;
-
-        const popOut = async () => {
+        // a regular popup in every browser, not Chrome's Picture-in-Picture,
+        // which always stays on top of the editor and other apps
+        const popOut = () => {
             // open where the docked content is, at its size
             const rect = content.getBoundingClientRect();
             const width = Math.round(rect.width);
             const height = Math.round(rect.height);
-            let win: Window | null = null;
-            if (pictureInPicture) {
-                try {
-                    win = await pictureInPicture.requestWindow({ width, height });
-                } catch {
-                    win = null;
-                }
-                // closed while the window was being opened
-                if (win && !open) {
-                    win.close();
-                    return;
-                }
-            }
-            if (!win) {
-                const chrome = window.outerHeight - window.innerHeight;
-                const features = [
-                    'popup',
-                    `width=${width}`,
-                    `height=${height}`,
-                    `left=${Math.round(window.screenX + rect.left)}`,
-                    `top=${Math.round(window.screenY + chrome + rect.top)}`
-                ].join(',');
-                win = window.open('', 'supersplat-render-preview', features);
-            }
+            const chrome = window.outerHeight - window.innerHeight;
+            const features = [
+                'popup',
+                `width=${width}`,
+                `height=${height}`,
+                `left=${Math.round(window.screenX + rect.left)}`,
+                `top=${Math.round(window.screenY + chrome + rect.top)}`
+            ].join(',');
+            const win = window.open('', 'supersplat-render-preview', features);
             if (!win) return; // blocked: stay docked
             const doc = win.document;
             // the editor's stylesheet, which styles the content in either window

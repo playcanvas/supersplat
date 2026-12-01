@@ -12,15 +12,6 @@ type ResolutionOption = {
     t: string;
 };
 
-const standardResolutions: ResolutionOption[] = [
-    { v: '540', t: '960x540' },
-    { v: '720', t: '1280x720' },
-    { v: '1080', t: '1920x1080' },
-    { v: '1440', t: '2560x1440' },
-    { v: '4k', t: '3840x2160' },
-    { v: '8k', t: '7680x4320' }
-];
-
 // 360 output is 2:1 equirectangular. Encoder support for each preset is
 // detected dynamically because maximum dimensions vary by device and browser.
 const equirectResolutions: ResolutionOption[] = [
@@ -33,12 +24,6 @@ const equirectResolutions: ResolutionOption[] = [
 ];
 
 const widths: Record<string, number> = {
-    '540': 960,
-    '720': 1280,
-    '1080': 1920,
-    '1440': 2560,
-    '4k': 3840,
-    '8k': 7680,
     '360-1k': 1024,
     '360-2k': 2048,
     '360-4k': 3840,
@@ -48,12 +33,6 @@ const widths: Record<string, number> = {
 };
 
 const heights: Record<string, number> = {
-    '540': 540,
-    '720': 720,
-    '1080': 1080,
-    '1440': 1440,
-    '4k': 2160,
-    '8k': 4320,
     '360-1k': 512,
     '360-2k': 1024,
     '360-4k': 1920,
@@ -83,18 +62,25 @@ const bppfs: Record<string, number> = {
 
 // Scale down higher resolutions (matched by pixel count).
 const bppfFactors: Record<string, number> = {
-    '540': 1,
-    '720': 1 / 2,
-    '1080': 1 / 3,
-    '1440': 1 / 4,
-    '4k': 1 / 5,
-    '8k': 1 / 7,
     '360-1k': 1,
     '360-2k': 1 / 3,
     '360-4k': 1 / 5,
     '360-4096': 1 / 5,
     '360-8k': 1 / 7,
     '360-8192': 1 / 7
+};
+
+// the same scale for any size: the factor of the smallest of 540p, 720p,
+// 1080p, 1440p and 4K holding as many pixels, else 8K's
+const bppfFactorFor = (width: number, height: number) => {
+    const tiers: [number, number][] = [
+        [960 * 540, 1],
+        [1280 * 720, 1 / 2],
+        [1920 * 1080, 1 / 3],
+        [2560 * 1440, 1 / 4],
+        [3840 * 2160, 1 / 5]
+    ];
+    return tiers.find(([pixels]) => width * height <= pixels)?.[1] ?? 1 / 7;
 };
 
 const codecNames: Record<VideoCodecChoice, string> = {
@@ -161,14 +147,21 @@ class VideoSettingsDialog extends Container {
         projectionRow.append(projectionLabel);
         projectionRow.append(projectionSelect);
 
-        // resolution
+        // resolution: standard output takes the Render Preview's size (even, as
+        // the encoders need), 360 output chooses a 2:1 equirectangular size
+
+        let outputSize = { width: 1920, height: 1080 };
+        const outputOption = (): ResolutionOption => ({
+            v: 'output',
+            t: `${outputSize.width & ~1}×${outputSize.height & ~1} · ${i18n.t('panel.render-preview')}`
+        });
 
         const resolutionLabel = new Label({ class: 'label' });
         i18n.bindText(resolutionLabel, 'popup.render-video.resolution');
         const resolutionSelect = new SelectInput({
             class: 'select',
-            defaultValue: '1080',
-            options: standardResolutions
+            defaultValue: 'output',
+            options: [outputOption()]
         });
         const resolutionRow = new Container({ class: 'row' });
         resolutionRow.append(resolutionLabel);
@@ -315,15 +308,6 @@ class VideoSettingsDialog extends Container {
             }
         });
 
-        // portrait mode
-
-        const portraitLabel = new Label({ class: 'label' });
-        i18n.bindText(portraitLabel, 'popup.render-video.portrait');
-        const portraitBoolean = new BooleanInput({ class: 'boolean', value: false });
-        const portraitRow = new Container({ class: 'row' });
-        portraitRow.append(portraitLabel);
-        portraitRow.append(portraitBoolean);
-
         // level horizon (360 only)
 
         const levelHorizonLabel = new Label({ class: 'label' });
@@ -346,13 +330,17 @@ class VideoSettingsDialog extends Container {
         // video container
         transparentBgRow.hidden = true;
 
-        // sync the ui to the selected projection: 360 renders are 2:1
-        // equirectangular without portrait mode or debug overlays
+        const activeResolutionOptions = () => {
+            return projectionSelect.value === 'equirect' ? equirectResolutions : [outputOption()];
+        };
+
+        // sync the ui to the selected projection: 360 renders choose a 2:1
+        // equirectangular size and gain a level horizon toggle
         const syncProjection = () => {
             const is360 = projectionSelect.value === 'equirect';
-            resolutionSelect.options = is360 ? equirectResolutions : standardResolutions;
-            resolutionSelect.value = is360 ? '360-4k' : '1080';
-            portraitRow.hidden = is360;
+            resolutionSelect.options = activeResolutionOptions();
+            resolutionSelect.value = is360 ? '360-4k' : 'output';
+            resolutionSelect.enabled = is360;
             levelHorizonRow.hidden = !is360;
         };
 
@@ -366,7 +354,6 @@ class VideoSettingsDialog extends Container {
         content.append(frameRateRow);
         content.append(bitrateRow);
         content.append(frameRangeRow);
-        content.append(portraitRow);
         content.append(levelHorizonRow);
         content.append(transparentBgRow);
 
@@ -409,23 +396,18 @@ class VideoSettingsDialog extends Container {
         let probeState: ProbeState = 'idle';
         let supportByResolution = new Map<string, boolean>();
 
-        const activeResolutionOptions = () => {
-            return projectionSelect.value === 'equirect' ? equirectResolutions : standardResolutions;
-        };
-
         const dimensionsFor = (resolution: string) => {
-            const is360 = projectionSelect.value === 'equirect';
-            const portrait = !is360 && portraitBoolean.value;
-            return {
-                width: (portrait ? heights : widths)[resolution],
-                height: (portrait ? widths : heights)[resolution]
-            };
+            if (resolution === 'output') {
+                return { width: outputSize.width & ~1, height: outputSize.height & ~1 };
+            }
+            return { width: widths[resolution], height: heights[resolution] };
         };
 
         const encodingSettingsFor = (resolution: string) => {
             const { width, height } = dimensionsFor(resolution);
             const frameRate = frameRates[frameRateSelect.value as string];
-            const bppf = bppfs[bitrateSelect.value as string] * bppfFactors[resolution];
+            const bppf =
+                bppfs[bitrateSelect.value as string] * (bppfFactors[resolution] ?? bppfFactorFor(width, height));
 
             return {
                 codec: codecSelect.value as VideoCodecChoice,
@@ -642,7 +624,6 @@ class VideoSettingsDialog extends Container {
         codecSelect.on('change', requestEncoderSupportRefresh);
         frameRateSelect.on('change', requestEncoderSupportRefresh);
         bitrateSelect.on('change', requestEncoderSupportRefresh);
-        portraitBoolean.on('change', requestEncoderSupportRefresh);
         resolutionSelect.on('change', updateCompatibilityUI);
         i18n.onChange(updateCompatibilityUI, compatibilityMessage);
 
@@ -675,6 +656,12 @@ class VideoSettingsDialog extends Container {
 
         this.show = () => {
             reset();
+
+            // the Render Preview's size may have changed (a chosen 360 size stays)
+            outputSize = events.invoke('render.outputSize');
+            if (projectionSelect.value !== 'equirect') {
+                syncProjection();
+            }
 
             this.hidden = false;
             document.addEventListener('keydown', keydown);

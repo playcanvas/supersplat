@@ -376,7 +376,7 @@ class ReferenceRenderer {
     private partBuffers: StorageBuffer[] = [];
     private dummy: Texture;
     // the layers and instance counts the renderer was prepared for
-    private prepared: { splat: Splat; count: number; source: unknown }[] = [];
+    private prepared: { splat: Splat; count: number; source: unknown; palettes: unknown[] }[] = [];
 
     constructor(scene: Scene, events: Events, options: ReferenceOptions) {
         this.scene = scene;
@@ -405,8 +405,10 @@ class ReferenceRenderer {
     }
 
     // bring the renderer up to date with the scene: rebuilt when the layers,
-    // their instance counts or their static resources changed (a sequence frame
-    // swaps the resource), else just the per-part constants refreshed
+    // their instance counts, their static resources (a sequence frame swaps the
+    // resource) or their palette textures (replaced when a palette grows)
+    // changed, since parts bind their resources only when prepared; else just
+    // the per-part constants refreshed
     async sync() {
         const splats = this.visibleSplats();
         // every layer's full colour detail: the viewport's SH band limit only
@@ -416,6 +418,7 @@ class ReferenceRenderer {
         const toneMapping = this.events.invoke('camera.tonemapping') as string;
         const exposure = this.scene.app.scene.exposure;
         const built = `${bands} ${toneMapping} ${exposure}`;
+        const palettes = (splat: Splat) => [splat.transformPalette.texture, splat.colorPalette.texture];
         const same =
             this.renderer &&
             built === this.built &&
@@ -424,7 +427,8 @@ class ReferenceRenderer {
                 (splat, i) =>
                     this.prepared[i].splat === splat &&
                     this.prepared[i].count === splat.numSplats &&
-                    this.prepared[i].source === splat.resource
+                    this.prepared[i].source === splat.resource &&
+                    this.prepared[i].palettes.every((texture, k) => texture === palettes(splat)[k])
             );
 
         for (const splat of splats) splat.instances.flush();
@@ -446,7 +450,12 @@ class ReferenceRenderer {
                 this.built = built;
             }
             const parts = splats.map((splat) => this.part(splat, bands));
-            this.prepared = splats.map((splat) => ({ splat, count: splat.numSplats, source: splat.resource }));
+            this.prepared = splats.map((splat) => ({
+                splat,
+                count: splat.numSplats,
+                source: splat.resource,
+                palettes: palettes(splat)
+            }));
             await this.renderer.prepare(parts);
         } else {
             splats.forEach((splat, i) => this.writePart(this.partBuffers[i], splat));

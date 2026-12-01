@@ -766,13 +766,18 @@ class RenderWindow extends Container {
             }
         };
 
-        // abort what is rendering and render again after `delay`
-        const restart = (delay = SETTLE_MS) => {
+        // abort what is rendering or about to
+        const cancel = () => {
             controller?.abort();
             controller = null;
             clearTimeout(timer);
             timer = 0;
             resetProgress();
+        };
+
+        // abort what is rendering and render again after `delay`
+        const restart = (delay = SETTLE_MS) => {
+            cancel();
             if (open) {
                 timer = window.setTimeout(render, delay);
             }
@@ -780,7 +785,8 @@ class RenderWindow extends Container {
 
         // auto update re-renders once a change settles (the render button is
         // then disabled); manual waits for the render button, which lights up
-        // while the image is out of date
+        // while the image is out of date. Either way a change aborts the render
+        // in flight, which reads the editor's live buffers
         let auto = true;
         const setStale = (stale: boolean) => renderButton.classList.toggle('active', stale);
         const changed = () => {
@@ -788,6 +794,7 @@ class RenderWindow extends Container {
             if (auto) {
                 restart();
             } else {
+                cancel();
                 setStale(true);
             }
         };
@@ -967,7 +974,8 @@ class RenderWindow extends Container {
         events.function('renderWindow.visible', () => open);
         events.on('renderWindow.setVisible', setVisible);
         events.on('renderWindow.toggleVisible', () => setVisible(!open));
-        ['scene.viewChanged', 'camera.lens', 'camera.tonemapping'].forEach((name) => events.on(name, changed));
+        // the background colour reaches the render but not the viewport's change tracking
+        ['scene.viewChanged', 'camera.lens', 'camera.tonemapping', 'bgClr'].forEach((name) => events.on(name, changed));
 
         // resize from the corner handle (the CSS resize grip doesn't show in
         // every browser), kept inside the canvas container

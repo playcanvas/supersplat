@@ -10,20 +10,22 @@ import {
     StreamTarget,
     WebMOutputFormat
 } from 'mediabunny';
-import { Color, path, Quat, Vec3 } from 'playcanvas';
+import { path } from 'playcanvas';
+import type { Color, Vec3 } from 'playcanvas';
 
+import type { TrackPose } from './camera-poses';
 import { ElementType } from './element';
-import { EquirectRenderer } from './equirect-renderer';
 import type { Events } from './events';
+import type { LensSettings } from './lens';
 import { encodePng } from './png-writer';
+import { ReferenceRenderer } from './reference-renderer';
+import type { CameraPose, ReferenceProjection, ReferenceSampling } from './reference-renderer';
 import type { Scene } from './scene';
 import { injectSphericalMetadata } from './spherical-metadata';
 import type { Splat } from './splat';
 import { i18n } from './ui/localization';
 import type { VideoSettings } from './video-config';
 import { buildVideoEncoderConfig, getVideoCodecType } from './video-config';
-
-const nullClr = new Color(0, 0, 0, 0);
 
 // Lookup maps for video output format and codec configuration
 const FORMAT_CONFIG: Record<
@@ -52,7 +54,6 @@ type ImageSettings = {
     width: number;
     height: number;
     transparentBg: boolean;
-    showDebug: boolean;
     format: 'png' | 'jpeg' | 'webp';
     quality?: number; // 0..1, jpeg only
     projection?: 'standard' | 'equirect';
@@ -89,9 +90,6 @@ const getImportedFilename = (filename: string) => {
     return path.getBasename(trimmed);
 };
 
-// sorting is submitted on the GPU immediately before each render
-const sortSplatsAndWait = (_scene: Scene, _splats: Splat[]) => Promise.resolve();
-
 const downloadFile = (
     data: ArrayBuffer | Uint8Array<ArrayBuffer>,
     filename: string,
@@ -123,6 +121,105 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
     // largest render target dimension the device supports; used by the render
     // dialogs to disable resolutions the gpu cannot produce
     events.function('render.maxTextureSize', () => scene.graphicsDevice.maxTextureSize);
+
+    // a reference renderer framed like the export: the editor's background
+    // (alpha 0 when transparent) and its camera's projection
+    const createReferenceRenderer = (width: number, height: number, is360: boolean, transparentBg: boolean) => {
+        const bg = events.invoke('bgClr') as Color;
+        const projection: ReferenceProjection = is360 ? 'equirect' : scene.camera.ortho ? 'ortho' : 'pinhole';
+        return new ReferenceRenderer(scene, events, {
+            width,
+            height,
+            projection,
+            background: transparentBg ? { r: 0, g: 0, b: 0, a: 0 } : { r: bg.r, g: bg.g, b: bg.b, a: 1 }
+        });
+    };
+
+    // how a reference render samples the camera's lens: its depth of field
+    // (standard projections only) and the sample count; the shutter is passed
+    // only when the camera moves across it
+    const lensSampling = (quality: ReferenceSampling['quality'], projection: ReferenceProjection, motion: boolean) => {
+        const lens = events.invoke('camera.lens') as LensSettings;
+        const dof = lens.depthOfField && projection === 'pinhole';
+        return {
+            quality,
+            fStop: dof ? lens.fStop : undefined,
+            focusDistance: dof ? (events.invoke('camera.focusDistance') as number) : undefined,
+            shutter: motion ? lens.shutterAngle / 360 : 0
+        };
+    };
+
+    // The camera across the lens's shutter, centred on animation time
+    // `center` (in frames). Only a camera on its animation track moves: the
+    // shutter's poses are then the track's, evaluated without moving the
+    // camera. A camera moved off the track counts as still, and every sample
+    // is its current pose.
+    const shutterPoses = (renderer: ReferenceRenderer, center: number, shutterFrames: number, level: boolean) => {
+        const centerPose = renderer.currentPose(level);
+        const trackPose = (frame: number) => events.invoke('camera.trackPose', frame) as TrackPose | null;
+        const onTrack = (() => {
+            const track = trackPose(center);
+            const camera = events.invoke('camera.getPose');
+            if (!track || !camera || (events.invoke('camera.poses') as unknown[]).length < 2) return false;
+            // within a hair of the track's pose, relative to the viewing distance
+            const tolerance = 1e-4 * Math.max(1e-3, track.position.distance(track.target));
+            const off = (a: { x: number; y: number; z: number }, b: Vec3) =>
+                Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) > tolerance;
+            return !off(camera.position, track.position) && !off(camera.target, track.target);
+        })();
+        const motion = shutterFrames > 0 && onTrack;
+        const poseAt = (t: number): CameraPose => {
+            if (!motion) return centerPose;
+            return renderer.trackPose(trackPose(Math.max(0, center + (t - 0.5) * shutterFrames)), level);
+        };
+        return { poseAt, motion };
+    };
+
+    // The render preview: the current view through the reference renderer at
+    // width x height (framed for that aspect as the image export frames it),
+    // with the camera's lens: depth of field, and motion blur over one animation
+    // frame's shutter when the camera is animated. The renderer and its
+    // working buffers are kept between renders (rebuilt when the size or
+    // background changes) until render.releasePreview.
+    let previewRenderer: { renderer: ReferenceRenderer; key: string } | null = null;
+
+    // onProgress receives the frame so far while it renders, with an estimate
+    // of how far it has come (pixels reused: draw them before returning)
+    type PreviewFrame = { pixels: Uint8Array; width: number; height: number; progress?: number };
+    events.function(
+        'render.preview',
+        async (width: number, height: number, signal?: AbortSignal, onProgress?: (frame: PreviewFrame) => void) => {
+            const projection: ReferenceProjection = scene.camera.ortho ? 'ortho' : 'pinhole';
+            const bg = events.invoke('bgClr') as Color;
+            const key = `${width}x${height} ${projection} ${bg.r},${bg.g},${bg.b}`;
+            if (previewRenderer?.key !== key) {
+                previewRenderer?.renderer.destroy();
+                previewRenderer = { renderer: createReferenceRenderer(width, height, false, false), key };
+            }
+            const { renderer } = previewRenderer;
+            const lens = events.invoke('camera.lens') as LensSettings;
+            await renderer.sync();
+            const center = events.invoke('timeline.frame') as number;
+            const { poseAt, motion } = shutterPoses(
+                renderer,
+                center,
+                lens.motionBlur ? lens.shutterAngle / 360 : 0,
+                true
+            );
+            const frame = await renderer.renderFrame(poseAt, lensSampling(lens.samples, projection, motion), {
+                signal,
+                onProgress:
+                    onProgress &&
+                    ((progress) => onProgress({ pixels: progress.pixels, width, height, progress: progress.progress }))
+            });
+            return { pixels: frame.pixels, width, height } as PreviewFrame;
+        }
+    );
+
+    events.on('render.releasePreview', () => {
+        previewRenderer?.renderer.destroy();
+        previewRenderer = null;
+    });
 
     // wait for postrender to fire
     const postRender = () => {
@@ -214,99 +311,28 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
     events.function('render.image', async (imageSettings: ImageSettings, fileStream?: FileSystemWritableFileStream) => {
         events.fire('startSpinner');
 
-        let equirect: EquirectRenderer | null = null;
-        let savedFov = 0;
-        let savedOrtho = false;
-
         try {
-            const { width, height, transparentBg, showDebug, format, quality, projection, levelHorizon } =
-                imageSettings;
+            const { width, height, transparentBg, format, quality, projection, levelHorizon } = imageSettings;
             const is360 = projection === 'equirect';
-
-            // in 360 mode the offscreen target is a square cube face; the
-            // equirect target holds the output-sized frame
-            const faceSize = Math.min(height, scene.graphicsDevice.maxTextureSize);
-
-            // start rendering to offscreen buffer only
-            scene.camera.startOffscreenMode(is360 ? faceSize : width, is360 ? faceSize : height);
-            scene.camera.renderOverlays = is360 ? false : showDebug;
-            scene.gizmoLayer.enabled = false;
-            scene.centersLayer.enabled = false;
-            if (!transparentBg) {
-                scene.camera.clearPass.setClearColor(events.invoke('bgClr'));
-            }
 
             // cpu-side buffer to read pixels into
             const data = new Uint8Array(width * height * 4);
 
-            if (is360) {
-                savedFov = scene.camera.fov;
-                savedOrtho = scene.camera.ortho;
-                equirect = new EquirectRenderer(scene.graphicsDevice, faceSize, width, height);
-                scene.camera.ortho = false;
-
-                // snapshot the current camera pose. supersplat cameras never
-                // roll, so with level horizon the capture frame is the
-                // camera yaw, otherwise yaw and pitch
-                const camPos = new Vec3().copy(scene.camera.position);
-                const qCapture = new Quat();
-                if (levelHorizon ?? true) {
-                    qCapture.setFromEulerAngles(0, scene.camera.azim, 0);
-                } else {
-                    qCapture.copy(scene.camera.mainCamera.getRotation());
-                }
-
-                // all faces share direction-independent clipping planes so
-                // near-plane culling cannot differ across a face boundary
-                const boundRadius = scene.bound.halfExtents.length();
-                const dist = new Vec3().sub2(scene.bound.center, camPos).length();
-                const far = dist + boundRadius;
-                const near = Math.max(1e-6, dist < boundRadius ? far / (1024 * 16) : dist - boundRadius);
-
-                const splats = (scene.getElementsByType(ElementType.splat) as Splat[]).filter((splat) => splat.visible);
-                const qWorld = new Quat();
-
-                for (let face = 0; face < 6; face++) {
-                    qWorld.mul2(qCapture, EquirectRenderer.faceRotations[face]);
-                    scene.camera.setPoseOverride({
-                        position: camPos,
-                        rotation: qWorld,
-                        fov: EquirectRenderer.faceFov,
-                        near,
-                        far
-                    });
-
-                    // faces view different directions, so each render must
-                    // wait for its own sort
-                    await sortSplatsAndWait(scene, splats);
-
-                    // render a frame and wait for it to finish
-                    scene.forceRender = true;
-                    await postRender();
-
-                    scene.dataProcessor.copyRt(scene.camera.mainTarget, equirect.faceTargets[face]);
-                }
-
-                // project the faces to the equirect target and read back
-                equirect.project();
-                await equirect.read(data);
-            } else {
-                // render the next frame
-                scene.forceRender = true;
-
-                // for render to finish
-                await postRender();
-
-                const { mainTarget, workTarget } = scene.camera;
-
-                scene.dataProcessor.copyRt(mainTarget, workTarget, scene.overdrawRender);
-
-                // read the rendered frame (immediate: see render.offscreen)
-                await workTarget.colorBuffer.read(0, 0, width, height, {
-                    renderTarget: workTarget,
-                    data,
-                    immediate: true
-                });
+            const renderer = createReferenceRenderer(width, height, is360, transparentBg);
+            try {
+                await renderer.sync();
+                // the lens as the render preview uses it: depth of field, and
+                // one animation frame's shutter when the camera moves
+                const lens = events.invoke('camera.lens') as LensSettings;
+                const center = events.invoke('timeline.frame') as number;
+                const level = levelHorizon ?? true;
+                const shutter = lens.motionBlur ? lens.shutterAngle / 360 : 0;
+                const { poseAt, motion } = shutterPoses(renderer, center, shutter, level);
+                const sampling = lensSampling(lens.samples, renderer.projection, motion);
+                const frame = await renderer.renderFrame(poseAt, sampling);
+                data.set(frame.pixels);
+            } finally {
+                renderer.destroy();
             }
 
             let bytes: Uint8Array<ArrayBuffer>;
@@ -397,21 +423,6 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
 
             return false;
         } finally {
-            if (equirect) {
-                scene.camera.setPoseOverride(null);
-                scene.camera.fov = savedFov;
-                scene.camera.ortho = savedOrtho;
-                equirect.destroy();
-                equirect = null;
-            }
-
-            scene.camera.endOffscreenMode();
-            scene.camera.renderOverlays = true;
-            scene.gizmoLayer.enabled = true;
-            scene.centersLayer.enabled = true;
-            scene.camera.clearPass.setClearColor(nullClr);
-            scene.forceRender = true; // repaint the viewport with normal rendering
-
             events.fire('stopSpinner');
         }
     });
@@ -426,9 +437,7 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
             });
 
             let encoder: VideoEncoder | null = null;
-            let equirect: EquirectRenderer | null = null;
-            let savedFov = 0;
-            let savedOrtho = false;
+            let referenceRenderer: ReferenceRenderer | null = null;
             let output: Output | null = null;
             let muxerWrites = Promise.resolve();
 
@@ -443,7 +452,6 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
                     width,
                     height,
                     transparentBg,
-                    showDebug,
                     format,
                     codec: codecChoice,
                     projection,
@@ -530,75 +538,19 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
 
                 encoder = createEncoder();
 
-                // in 360 mode the offscreen target is a square cube face; the
-                // equirect target holds the output-sized frame
-                const faceSize = Math.min(height, scene.graphicsDevice.maxTextureSize);
-
-                // start rendering to offscreen buffer only
-                scene.camera.startOffscreenMode(is360 ? faceSize : width, is360 ? faceSize : height);
-                scene.camera.renderOverlays = is360 ? false : showDebug;
-                scene.gizmoLayer.enabled = false;
-                scene.centersLayer.enabled = false;
-                if (!transparentBg) {
-                    scene.camera.clearPass.setClearColor(events.invoke('bgClr'));
-                }
+                // the viewport doesn't redraw as the timeline moves the camera
                 scene.lockedRenderMode = true;
-
-                if (is360) {
-                    savedFov = scene.camera.fov;
-                    savedOrtho = scene.camera.ortho;
-                    equirect = new EquirectRenderer(scene.graphicsDevice, faceSize, width, height);
-                    scene.camera.ortho = false;
-                }
 
                 // cpu-side buffer to read pixels into
                 const data = new Uint8Array(width * height * 4);
 
-                // remember last camera position so we can skip sorting if the camera didn't move
-                const last_pos = new Vec3(0, 0, 0);
-                const last_forward = new Vec3(1, 0, 0);
-
-                // helper to sort splats and wait for completion
-                const sortAndWait = (splats: Splat[]) => sortSplatsAndWait(scene, splats);
-
-                // prepare the frame for rendering, returns the sequence splats whose frame changed
-                const prepareFrame = async (frameTime: number, skipSort = false): Promise<Splat[]> => {
-                    // Fire timeline.time for camera animation interpolation
+                // move to a frame: the timeline poses the camera and sequences load
+                // their frame
+                const prepareFrame = async (frameTime: number) => {
                     events.fire('timeline.time', frameTime);
-
-                    // Wait for any sequences to load the frame
-                    const newSplats = (await events.invoke(
-                        'plysequence.setFrameAsync',
-                        Math.floor(frameTime)
-                    )) as Splat[];
-
+                    await events.invoke('plysequence.setFrameAsync', Math.floor(frameTime));
                     // manually update the camera so position and rotation are correct
                     scene.camera.onUpdate(0);
-
-                    // 360 capture re-sorts per cube face, so skip sorting here
-                    if (skipSort) {
-                        return newSplats;
-                    }
-
-                    // If new frames were loaded, sort and wait for completion
-                    if (newSplats.length) {
-                        await sortAndWait(newSplats);
-                    } else {
-                        // No new PLY - sort existing splats if camera moved
-                        const pos = scene.camera.position;
-                        const forward = scene.camera.forward;
-                        if (!last_pos.equals(pos) || !last_forward.equals(forward)) {
-                            last_pos.copy(pos);
-                            last_forward.copy(forward);
-
-                            const splats = (scene.getElementsByType(ElementType.splat) as Splat[]).filter(
-                                (splat) => splat.visible
-                            );
-                            await sortAndWait(splats);
-                        }
-                    }
-
-                    return newSplats;
                 };
 
                 // wrap and submit the pixels currently in the data buffer
@@ -643,127 +595,34 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
                     videoFrame.close();
                 };
 
-                // capture the current video frame
-                const captureFrame = async (frameTime: number) => {
-                    const { mainTarget, workTarget } = scene.camera;
-
-                    scene.dataProcessor.copyRt(mainTarget, workTarget, scene.overdrawRender);
-
-                    // read the rendered frame (immediate: see render.offscreen)
-                    await workTarget.colorBuffer.read(0, 0, width, height, {
-                        renderTarget: workTarget,
-                        data,
-                        immediate: true
-                    });
-
-                    await encodeFrame(frameTime);
-                };
-
                 const animFrameRate = events.invoke('timeline.frameRate');
                 const duration = (endFrame - startFrame) / animFrameRate;
-                const totalFrames = Math.floor(duration * frameRate) + 1;
 
-                // work objects for 360 capture
-                const camPos = new Vec3();
-                const vec = new Vec3();
-                const qCapture = new Quat();
-                const qWorld = new Quat();
-
-                // capture a 360 frame: render the six cube faces from the
-                // animated camera position, re-sorting splats per face
-                // direction, then project to equirect and encode
-                const capture360 = async (frameTime: number) => {
-                    // snapshot the animated camera pose. supersplat cameras
-                    // never roll, so with level horizon the capture frame is
-                    // the camera yaw, otherwise yaw and pitch
-                    camPos.copy(scene.camera.position);
-                    if (levelHorizon ?? true) {
-                        qCapture.setFromEulerAngles(0, scene.camera.azim, 0);
-                    } else {
-                        qCapture.copy(scene.camera.mainCamera.getRotation());
-                    }
-
-                    // all faces share direction-independent clipping planes so
-                    // near-plane culling cannot differ across a face boundary
-                    const boundRadius = scene.bound.halfExtents.length();
-                    const dist = vec.sub2(scene.bound.center, camPos).length();
-                    const far = dist + boundRadius;
-                    const near = Math.max(1e-6, dist < boundRadius ? far / (1024 * 16) : dist - boundRadius);
-
-                    const splats = (scene.getElementsByType(ElementType.splat) as Splat[]).filter(
-                        (splat) => splat.visible
-                    );
-
-                    for (let face = 0; face < 6; face++) {
-                        // check for cancellation
-                        if (cancelled) return;
-
-                        qWorld.mul2(qCapture, EquirectRenderer.faceRotations[face]);
-                        scene.camera.setPoseOverride({
-                            position: camPos,
-                            rotation: qWorld,
-                            fov: EquirectRenderer.faceFov,
-                            near,
-                            far
-                        });
-
-                        // faces view different directions, so each render must
-                        // wait for its own sort
-                        await sortAndWait(splats);
-
-                        // render a frame
-                        scene.lockedRender = true;
-
-                        // wait for render to finish
-                        await postRender();
-
-                        scene.dataProcessor.copyRt(scene.camera.mainTarget, equirect.faceTargets[face]);
-
-                        const frameIndex = Math.round(frameTime * frameRate);
-                        events.fire('progressUpdate', {
-                            text: i18n.t('panel.render.rendering', { ellipsis: true }),
-                            progress: (100 * (frameIndex + (face + 1) / 6)) / totalFrames
-                        });
-                    }
-
-                    // project the faces to the equirect target and encode
-                    equirect.project();
-                    await equirect.read(data);
-                    await encodeFrame(frameTime);
-                };
-
+                // each frame: the editor's gaussians read in place, the camera
+                // sampled across the shutter for motion blur
+                referenceRenderer = createReferenceRenderer(width, height, is360, transparentBg);
                 for (let frameTime = 0; frameTime <= duration; frameTime += 1.0 / frameRate) {
                     // check for cancellation
                     if (cancelled) break;
 
-                    if (is360) {
-                        // restore animated-pose evaluation before the timeline
-                        // advances (fov feeds the tween-to-position mapping)
-                        scene.camera.setPoseOverride(null);
-                        scene.camera.fov = savedFov;
+                    const center = startFrame + frameTime * animFrameRate;
+                    await prepareFrame(center);
+                    await referenceRenderer.sync();
 
-                        // prepare the frame (loads PLY if needed, updates camera)
-                        await prepareFrame(startFrame + frameTime * animFrameRate, true);
+                    // the lens's shutter spans that fraction of the frame interval, in animation frames
+                    const lens = events.invoke('camera.lens') as LensSettings;
+                    const shutterFrames = lens.motionBlur ? ((lens.shutterAngle / 360) * animFrameRate) / frameRate : 0;
+                    const level = levelHorizon ?? true;
+                    const { poseAt, motion } = shutterPoses(referenceRenderer, center, shutterFrames, level);
+                    const sampling = lensSampling(lens.samples, referenceRenderer.projection, motion);
+                    const frame = await referenceRenderer.renderFrame(poseAt, sampling);
+                    data.set(frame.pixels);
+                    await encodeFrame(frameTime);
 
-                        await capture360(frameTime);
-                    } else {
-                        // prepare the frame (loads PLY if needed, updates camera, sorts)
-                        await prepareFrame(startFrame + frameTime * animFrameRate);
-
-                        // render a frame
-                        scene.lockedRender = true;
-
-                        // wait for render to finish
-                        await postRender();
-
-                        // wait for capture
-                        await captureFrame(frameTime);
-
-                        events.fire('progressUpdate', {
-                            text: i18n.t('panel.render.rendering', { ellipsis: true }),
-                            progress: (100 * frameTime) / duration
-                        });
-                    }
+                    events.fire('progressUpdate', {
+                        text: i18n.t('panel.render.rendering', { ellipsis: true }),
+                        progress: (100 * frameTime) / duration
+                    });
                 }
 
                 // Flush and finalize output
@@ -847,19 +706,9 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
                 }
                 cancelHandler.off();
 
-                if (equirect) {
-                    scene.camera.setPoseOverride(null);
-                    scene.camera.fov = savedFov;
-                    scene.camera.ortho = savedOrtho;
-                    equirect.destroy();
-                    equirect = null;
-                }
+                referenceRenderer?.destroy();
+                referenceRenderer = null;
 
-                scene.camera.endOffscreenMode();
-                scene.camera.renderOverlays = true;
-                scene.gizmoLayer.enabled = true;
-                scene.centersLayer.enabled = true;
-                scene.camera.clearPass.setClearColor(nullClr);
                 scene.lockedRenderMode = false;
                 scene.forceRender = true; // camera likely moved, finish with normal render
 

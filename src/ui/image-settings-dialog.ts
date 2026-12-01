@@ -174,15 +174,6 @@ class ImageSettingsDialog extends Container {
         transparentBgRow.append(transparentBgLabel);
         transparentBgRow.append(transparentBgBoolean);
 
-        // show debug overlays
-
-        const showDebugLabel = new Label({ class: 'label' });
-        i18n.bindText(showDebugLabel, 'popup.render-image.show-debug-overlays');
-        const showDebugBoolean = new BooleanInput({ class: 'boolean', value: false });
-        const showDebugRow = new Container({ class: 'row' });
-        showDebugRow.append(showDebugLabel);
-        showDebugRow.append(showDebugBoolean);
-
         // content
 
         const content = new Container({ id: 'content' });
@@ -192,7 +183,6 @@ class ImageSettingsDialog extends Container {
         content.append(formatRow);
         content.append(qualityRow);
         content.append(transparentBgRow);
-        content.append(showDebugRow);
         content.append(levelHorizonRow);
 
         // footer
@@ -271,7 +261,6 @@ class ImageSettingsDialog extends Container {
             presetSelect.value = is360 ? '360-4k' : 'viewport';
             resolutionRow.enabled = presetSelect.value === 'custom';
             updateResolution();
-            showDebugRow.hidden = is360;
             levelHorizonRow.hidden = !is360;
         };
 
@@ -331,7 +320,6 @@ class ImageSettingsDialog extends Container {
                         width,
                         height,
                         transparentBg: format !== 'jpeg' && transparentBgBoolean.value,
-                        showDebug: !is360 && showDebugBoolean.value,
                         format,
                         quality: format === 'jpeg' ? qualitySlider.value / 100 : undefined,
                         projection: (is360 ? 'equirect' : 'standard') as 'standard' | 'equirect',

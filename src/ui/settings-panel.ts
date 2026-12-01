@@ -14,8 +14,9 @@ const createSvg = (svgString: string) => {
     return new DOMParser().parseFromString(decodedStr, 'image/svg+xml').documentElement;
 };
 
-// application preferences: set-and-forget options, as opposed to the viewport
-// state that lives on the mode toolbar and in the overlays panel
+// application preferences: how the editor behaves for the user, as opposed to
+// the viewport state on the mode toolbar and in the overlays panel, and to the
+// document's settings (how the scene looks) in the scene panel
 class SettingsPanel extends Container {
     constructor(events: Events, tooltips: Tooltips, args = {}) {
         args = {
@@ -137,55 +138,6 @@ class SettingsPanel extends Container {
         languageRow.append(languageLabel);
         languageRow.append(languageSelection);
 
-        // tonemapping
-
-        const tonemappingRow = new Container({
-            class: 'settings-panel-row'
-        });
-
-        const tonemappingLabel = new Label({
-            class: 'settings-panel-row-label'
-        });
-        i18n.bindText(tonemappingLabel, 'panel.settings.tone-mapping');
-
-        const tonemappingSelection = new SelectInput({
-            class: 'settings-panel-row-select',
-            defaultValue: 'linear'
-        });
-        i18n.bindOptions(tonemappingSelection, () => [
-            { v: 'linear', t: i18n.t('panel.settings.tone-mapping.linear') },
-            { v: 'neutral', t: i18n.t('panel.settings.tone-mapping.neutral') },
-            { v: 'aces', t: i18n.t('panel.settings.tone-mapping.aces') },
-            { v: 'aces2', t: i18n.t('panel.settings.tone-mapping.aces2') },
-            { v: 'filmic', t: i18n.t('panel.settings.tone-mapping.filmic') },
-            { v: 'hejl', t: i18n.t('panel.settings.tone-mapping.hejl') }
-        ]);
-
-        tonemappingRow.append(tonemappingLabel);
-        tonemappingRow.append(tonemappingSelection);
-
-        // camera fov
-
-        const fovRow = new Container({
-            class: 'settings-panel-row'
-        });
-
-        const fovLabel = new Label({
-            class: 'settings-panel-row-label'
-        });
-        i18n.bindText(fovLabel, 'panel.settings.fov');
-
-        const fovSlider = new SliderInput({
-            class: 'settings-panel-row-slider',
-            min: 10,
-            max: 120,
-            precision: 1,
-            value: 60
-        });
-
-        fovRow.append(fovLabel);
-        fovRow.append(fovSlider);
-
         // fov auto dolly
 
         const fovDollyRow = new Container({
@@ -206,16 +158,17 @@ class SettingsPanel extends Container {
         fovDollyRow.append(fovDollyLabel);
         fovDollyRow.append(fovDollyToggle);
 
-        // sh bands
-        const shBandsRow = new Container({
-            class: 'settings-panel-row'
-        });
+        // a label + control row
+        const settingsRow = (labelKey: string, control: Container | SliderInput | SelectInput) => {
+            const row = new Container({ class: 'settings-panel-row' });
+            const label = new Label({ class: 'settings-panel-row-label' });
+            i18n.bindText(label, labelKey);
+            row.append(label);
+            row.append(control);
+            return { row, label };
+        };
 
-        const shBandsLabel = new Label({
-            class: 'settings-panel-row-label'
-        });
-        i18n.bindText(shBandsLabel, 'panel.settings.sh-bands');
-
+        // sh bands: the viewport's colour detail (renders use every band)
         const shBandsSlider = new SliderInput({
             class: 'settings-panel-row-slider',
             min: 0,
@@ -223,9 +176,55 @@ class SettingsPanel extends Container {
             precision: 0,
             value: 4
         });
+        const shBands = settingsRow('panel.settings.sh-bands', shBandsSlider);
 
-        shBandsRow.append(shBandsLabel);
-        shBandsRow.append(shBandsSlider);
+        // sort mode: the viewport's blend order
+        const sortModeSelection = new SelectInput({
+            class: 'settings-panel-row-select',
+            defaultValue: 'radial'
+        });
+        i18n.bindOptions(sortModeSelection, () => [
+            { v: 'radial', t: i18n.t('panel.settings.sort-mode.radial') },
+            { v: 'depth', t: i18n.t('panel.settings.sort-mode.depth') }
+        ]);
+        const sortMode = settingsRow('panel.settings.sort-mode', sortModeSelection);
+
+        // the camera: field of view and tone mapping, saved with the document
+        // (also in the render window's camera strip)
+        const fovSlider = new SliderInput({
+            class: 'settings-panel-row-slider',
+            min: 10,
+            max: 120,
+            precision: 1,
+            value: 60
+        });
+        const fov = settingsRow('panel.settings.fov', fovSlider);
+
+        const tonemappingSelection = new SelectInput({
+            class: 'settings-panel-row-select',
+            defaultValue: 'linear'
+        });
+        i18n.bindOptions(tonemappingSelection, () => [
+            { v: 'linear', t: i18n.t('panel.settings.tone-mapping.linear') },
+            { v: 'neutral', t: i18n.t('panel.settings.tone-mapping.neutral') },
+            { v: 'aces', t: i18n.t('panel.settings.tone-mapping.aces') },
+            { v: 'aces2', t: i18n.t('panel.settings.tone-mapping.aces2') },
+            { v: 'filmic', t: i18n.t('panel.settings.tone-mapping.filmic') },
+            { v: 'hejl', t: i18n.t('panel.settings.tone-mapping.hejl') }
+        ]);
+        const tonemapping = settingsRow('panel.settings.tone-mapping', tonemappingSelection);
+
+        // anti-aliasing compensation: saved with the document
+        const antiAliasSelection = new SelectInput({
+            class: 'settings-panel-row-select',
+            defaultValue: 'on'
+        });
+        i18n.bindOptions(antiAliasSelection, () => [
+            { v: 'auto', t: i18n.t('panel.settings.anti-alias.auto') },
+            { v: 'on', t: i18n.t('panel.settings.anti-alias.on') },
+            { v: 'off', t: i18n.t('panel.settings.anti-alias.off') }
+        ]);
+        const antiAlias = settingsRow('panel.settings.anti-alias', antiAliasSelection);
 
         // minimum projected splat size
 
@@ -298,56 +297,10 @@ class SettingsPanel extends Container {
         stochasticRow.append(stochasticLabel);
         stochasticRow.append(stochasticSelection);
 
-        // anti-aliasing
-
-        const antiAliasRow = new Container({
-            class: 'settings-panel-row'
-        });
-
-        const antiAliasLabel = new Label({
-            class: 'settings-panel-row-label'
-        });
-        i18n.bindText(antiAliasLabel, 'panel.settings.anti-alias');
-
-        const antiAliasSelection = new SelectInput({
-            class: 'settings-panel-row-select',
-            defaultValue: 'auto'
-        });
-        i18n.bindOptions(antiAliasSelection, () => [
-            { v: 'auto', t: i18n.t('panel.settings.anti-alias.auto') },
-            { v: 'on', t: i18n.t('panel.settings.anti-alias.on') },
-            { v: 'off', t: i18n.t('panel.settings.anti-alias.off') }
-        ]);
-
-        antiAliasRow.append(antiAliasLabel);
-        antiAliasRow.append(antiAliasSelection);
-
-        // sort mode
-
-        const sortModeRow = new Container({
-            class: 'settings-panel-row'
-        });
-
-        const sortModeLabel = new Label({
-            class: 'settings-panel-row-label'
-        });
-        i18n.bindText(sortModeLabel, 'panel.settings.sort-mode');
-
-        const sortModeSelection = new SelectInput({
-            class: 'settings-panel-row-select',
-            defaultValue: 'radial'
-        });
-        i18n.bindOptions(sortModeSelection, () => [
-            { v: 'radial', t: i18n.t('panel.settings.sort-mode.radial') },
-            { v: 'depth', t: i18n.t('panel.settings.sort-mode.depth') }
-        ]);
-
-        sortModeRow.append(sortModeLabel);
-        sortModeRow.append(sortModeSelection);
-
         rowToggles(fovDollyRow, fovDollyToggle);
 
-        // the viewport colours: background, selection, unselected markers, locked
+        // the editor's colours: selection, unselected markers, locked (the
+        // background is saved with the document, in the scene panel)
 
         const colorsRow = new Container({
             class: 'settings-panel-row'
@@ -415,25 +368,33 @@ class SettingsPanel extends Container {
         tooltips.register(lockedClrPicker, () => i18n.t('panel.settings.locked-color'), 'top');
 
         this.append(header);
+        this.append(sectionHeader('panel.settings.section-general'));
         this.append(languageRow);
-        this.append(sectionHeader('panel.settings.section-rendering'));
-        this.append(tonemappingRow);
-        this.append(shBandsRow);
-        this.append(minSplatSizeRow);
-        this.append(antiAliasRow);
-        this.append(sortModeRow);
-        this.append(stochasticRow);
+        this.append(colorsRow);
+        // the camera's settings, saved with the document (also in the render window)
         this.append(sectionHeader('panel.settings.section-camera'));
-        this.append(fovRow);
+        this.append(fov.row);
+        this.append(tonemapping.row);
+        this.append(antiAlias.row);
+        // how the viewport draws, for speed: renders ignore these
+        this.append(sectionHeader('panel.settings.section-viewport'));
+        this.append(shBands.row);
+        this.append(minSplatSizeRow);
+        this.append(sortMode.row);
+        this.append(stochasticRow);
+        this.append(sectionHeader('panel.settings.section-navigation'));
         this.append(cameraFlySpeedRow);
         this.append(fovDollyRow);
-        this.append(sectionHeader('panel.settings.colors'));
-        this.append(colorsRow);
 
         // handle panel visibility
 
         const setVisible = (visible: boolean) => {
             if (visible === this.hidden) {
+                if (visible) {
+                    // the camera's values don't all announce their starting state
+                    fovSlider.value = events.invoke('camera.fov');
+                    tonemappingSelection.value = events.invoke('camera.tonemapping');
+                }
                 this.hidden = !visible;
                 events.fire('settingsPanel.visible', visible);
             }
@@ -461,14 +422,43 @@ class SettingsPanel extends Container {
             setVisible(false);
         });
 
-        // sh bands
+        // field of view, tone mapping
+
+        events.on('camera.fov', (value: number) => {
+            fovSlider.value = value;
+        });
+        fovSlider.on('change', (value: number) => {
+            events.fire('camera.setFov', value);
+        });
+
+        events.on('camera.tonemapping', (value: string) => {
+            tonemappingSelection.value = value;
+        });
+        tonemappingSelection.on('change', (value: string) => {
+            events.fire('camera.setTonemapping', value);
+        });
+
+        // sh bands, sort mode, anti-aliasing
 
         events.on('view.bands', (bands: number) => {
             shBandsSlider.value = bands;
         });
-
         shBandsSlider.on('change', (value: number) => {
             events.fire('view.setBands', value);
+        });
+
+        events.on('view.sortMode', (value: string) => {
+            sortModeSelection.value = value;
+        });
+        sortModeSelection.on('change', (value: string) => {
+            events.fire('view.setSortMode', value);
+        });
+
+        events.on('view.antiAlias', (value: string) => {
+            antiAliasSelection.value = value;
+        });
+        antiAliasSelection.on('change', (value: AntiAliasMode) => {
+            events.fire('view.setAntiAlias', value);
         });
 
         // minimum projected splat size
@@ -511,46 +501,6 @@ class SettingsPanel extends Container {
             events.fire('view.setStochastic', value);
         });
 
-        // sort mode
-
-        events.on('view.sortMode', (value: string) => {
-            sortModeSelection.value = value;
-        });
-
-        sortModeSelection.on('change', (value: string) => {
-            events.fire('view.setSortMode', value);
-        });
-
-        // anti-aliasing
-
-        events.on('view.antiAlias', (value: string) => {
-            antiAliasSelection.value = value;
-        });
-
-        antiAliasSelection.on('change', (value: AntiAliasMode) => {
-            events.fire('view.setAntiAlias', value);
-        });
-
-        // camera fov
-
-        events.on('camera.fov', (fov: number) => {
-            fovSlider.value = fov;
-        });
-
-        fovSlider.on('change', (value: number) => {
-            events.fire('camera.setFov', value);
-        });
-
-        // tonemapping
-
-        events.on('camera.tonemapping', (tonemapping: string) => {
-            tonemappingSelection.value = tonemapping;
-        });
-
-        tonemappingSelection.on('change', (value: string) => {
-            events.fire('camera.setTonemapping', value);
-        });
-
         // reset preferences
 
         resetButton.on('click', () => {
@@ -572,13 +522,13 @@ class SettingsPanel extends Container {
         // row help: what each setting controls
         const help = (localeKey: string) => () => i18n.t(localeKey);
         tooltips.register(languageLabel, help('panel.settings.language.tooltip'), 'top');
-        tooltips.register(tonemappingLabel, help('panel.settings.tone-mapping.tooltip'), 'top');
-        tooltips.register(shBandsLabel, help('panel.settings.sh-bands.tooltip'), 'top');
         tooltips.register(minSplatSizeLabel, help('panel.settings.min-splat-size.tooltip'), 'top');
-        tooltips.register(antiAliasLabel, help('panel.settings.anti-alias.tooltip'), 'top');
-        tooltips.register(sortModeLabel, help('panel.settings.sort-mode.tooltip'), 'top');
+        tooltips.register(shBands.label, help('panel.settings.sh-bands.tooltip'), 'top');
+        tooltips.register(sortMode.label, help('panel.settings.sort-mode.tooltip'), 'top');
+        tooltips.register(antiAlias.label, help('panel.settings.anti-alias.tooltip'), 'top');
+        tooltips.register(fov.label, help('panel.settings.fov.tooltip'), 'top');
+        tooltips.register(tonemapping.label, help('panel.settings.tone-mapping.tooltip'), 'top');
         tooltips.register(stochasticLabel, help('panel.settings.stochastic-alpha.tooltip'), 'top');
-        tooltips.register(fovLabel, help('panel.settings.fov.tooltip'), 'top');
         tooltips.register(cameraFlySpeedLabel, help('panel.settings.fly-speed.tooltip'), 'top');
         tooltips.register(fovDollyLabel, help('panel.settings.fov-dolly.tooltip'), 'top');
     }

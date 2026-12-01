@@ -346,15 +346,6 @@ class VideoSettingsDialog extends Container {
         // video container
         transparentBgRow.hidden = true;
 
-        // show debug overlays
-
-        const showDebugLabel = new Label({ class: 'label' });
-        i18n.bindText(showDebugLabel, 'popup.render-video.show-debug-overlays');
-        const showDebugBoolean = new BooleanInput({ class: 'boolean', value: false });
-        const showDebugRow = new Container({ class: 'row' });
-        showDebugRow.append(showDebugLabel);
-        showDebugRow.append(showDebugBoolean);
-
         // sync the ui to the selected projection: 360 renders are 2:1
         // equirectangular without portrait mode or debug overlays
         const syncProjection = () => {
@@ -362,7 +353,6 @@ class VideoSettingsDialog extends Container {
             resolutionSelect.options = is360 ? equirectResolutions : standardResolutions;
             resolutionSelect.value = is360 ? '360-4k' : '1080';
             portraitRow.hidden = is360;
-            showDebugRow.hidden = is360;
             levelHorizonRow.hidden = !is360;
         };
 
@@ -379,7 +369,6 @@ class VideoSettingsDialog extends Container {
         content.append(portraitRow);
         content.append(levelHorizonRow);
         content.append(transparentBgRow);
-        content.append(showDebugRow);
 
         const compatibilityMessage = new Label({
             class: 'video-compatibility-message',
@@ -711,7 +700,6 @@ class VideoSettingsDialog extends Container {
                         endFrame: frameRange[1],
                         ...encodingSettings,
                         transparentBg: transparentBgBoolean.value,
-                        showDebug: !is360 && showDebugBoolean.value,
                         format: formatSelect.value as 'mp4' | 'webm' | 'mov' | 'mkv',
                         projection: (is360 ? 'equirect' : 'standard') as 'standard' | 'equirect',
                         levelHorizon: is360 && levelHorizonBoolean.value

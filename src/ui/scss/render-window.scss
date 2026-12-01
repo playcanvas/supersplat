@@ -1,0 +1,229 @@
+@use 'colors.scss' as *;
+@use 'layout.scss' as *;
+
+// the render preview: floats over the viewport beside the scene panel,
+// dragged by its header and resized from its corner
+#render-window {
+    top: $edge + $menu-height + 28px;
+    left: $edge + 320px + $panel-gap;
+    width: 520px;
+    height: 400px;
+    min-width: 300px;
+    min-height: 220px;
+    display: flex;
+    flex-direction: column;
+    resize: both;
+
+    &.pcui-hidden {
+        display: none;
+    }
+
+    & > .panel-header {
+        flex-shrink: 0;
+        cursor: move;
+
+        & > .panel-header-label {
+            padding-left: 8px;
+        }
+    }
+
+    & > .render-window-content {
+        flex-grow: 1;
+        min-height: 0;
+    }
+}
+
+// popped out: the toolbar and image fill their own browser window
+body.render-window-popup {
+    margin: 0;
+    overflow: hidden;
+    background-color: $bcg-primary;
+
+    & > .render-window-content {
+        width: 100vw;
+        height: 100vh;
+    }
+}
+
+// the toolbar and the image, docked or popped out
+.render-window-content {
+    display: flex;
+    flex-direction: column;
+    font-size: 12px;
+    color: $text-primary;
+
+    // the form controls of the toolbar and the lens strip
+    & .render-window-select,
+    & .render-window-number,
+    & .render-window-button {
+        box-sizing: border-box;
+        height: 24px;
+        border: none;
+        border-radius: 4px;
+        background-color: $bcg-dark;
+        color: $text-primary;
+        font: inherit;
+        outline: none;
+
+        &:focus-visible {
+            box-shadow: 0 0 0 1px $clr-hilight;
+        }
+
+        &:disabled {
+            color: $text-secondary;
+        }
+    }
+
+    & .render-window-select {
+        padding: 0 4px;
+    }
+
+    & .render-window-number {
+        width: 62px;
+        padding: 0 4px;
+        text-align: right;
+    }
+
+    & .render-window-number-wide {
+        width: 90px;
+    }
+
+    & > .render-window-toolbar {
+        flex-shrink: 0;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+        padding: 4px 6px;
+        background-color: $bcg-primary;
+
+        & .render-window-times {
+            color: $text-secondary;
+        }
+
+        & .render-window-spacer {
+            flex-grow: 1;
+        }
+
+        & .render-window-zoom {
+            min-width: 40px;
+            text-align: right;
+            color: $text-secondary;
+            font-variant-numeric: tabular-nums;
+        }
+
+        & .render-window-button {
+            padding: 0 8px;
+            cursor: pointer;
+
+            &:hover:not(:disabled) {
+                color: $clr-hilight;
+                background-color: $bcg-darkest;
+            }
+
+            &:disabled {
+                cursor: default;
+            }
+
+            &.active {
+                color: $clr-hilight;
+            }
+
+            &.render-window-icon-button {
+                display: flex;
+                align-items: center;
+                padding: 0 4px;
+            }
+        }
+    }
+
+    // the lens: wraps onto more lines in a narrow window
+    & > .render-window-lens {
+        flex-shrink: 0;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 12px;
+        padding: 2px 8px 6px;
+        background-color: $bcg-primary;
+
+        &.collapsed {
+            display: none;
+        }
+
+        & > .render-window-field {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            color: $text-secondary;
+
+            & > .render-window-check {
+                margin: 0;
+                accent-color: $clr-hilight;
+            }
+        }
+    }
+
+    & > .render-window-view {
+        position: relative;
+        flex-grow: 1;
+        min-height: 0;
+        overflow: hidden;
+        background-color: $bcg-darkest;
+
+        &.pannable {
+            cursor: grab;
+        }
+
+        &.panning {
+            cursor: grabbing;
+        }
+
+        // sized and placed by the zoom and pan
+        & > .render-window-image {
+            position: absolute;
+            left: 0;
+            top: 0;
+            transform-origin: 0 0;
+
+            &.pixelated {
+                image-rendering: pixelated;
+            }
+        }
+
+        // a small bar near the top centre: it eases forward with the render's
+        // progress, and on completion fills and fades away
+        & > .render-window-progress {
+            position: absolute;
+            top: 10px;
+            left: 50%;
+            width: min(160px, 50%);
+            height: 4px;
+            transform: translateX(-50%);
+            border-radius: 2px;
+            opacity: 0;
+            pointer-events: none;
+            background-color: rgba(0, 0, 0, 0.45);
+            box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.25);
+            transition: opacity 0.3s ease-out;
+
+            &.active {
+                opacity: 1;
+            }
+
+            &.done {
+                opacity: 0;
+                transition: opacity 0.9s ease-in 0.25s;
+            }
+
+            & > .render-window-progress-fill {
+                width: 0%;
+                height: 100%;
+                border-radius: 2px;
+                background-color: $clr-hilight;
+                box-shadow: 0 0 4px rgba($clr-hilight, 0.5);
+                transition: width 0.35s ease-out;
+            }
+        }
+    }
+}

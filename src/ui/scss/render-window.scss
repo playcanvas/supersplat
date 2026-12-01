@@ -35,29 +35,27 @@
         min-height: 0;
     }
 
-    // the corner resize handle: three diagonal grip lines
+    // the corner resize handle: two small diagonal grip lines, above the
+    // content (which docking re-appends after it)
     & > .render-window-resize {
         position: absolute;
+        z-index: 1;
         right: 0;
         bottom: 0;
-        width: 16px;
-        height: 16px;
+        width: 11px;
+        height: 11px;
         cursor: nwse-resize;
         touch-action: none;
         background: linear-gradient(
             135deg,
-            transparent 50%,
-            rgba(255, 255, 255, 0.5) 50%,
-            rgba(255, 255, 255, 0.5) 56%,
-            transparent 56%,
-            transparent 68%,
-            rgba(255, 255, 255, 0.5) 68%,
-            rgba(255, 255, 255, 0.5) 74%,
-            transparent 74%,
-            transparent 86%,
-            rgba(255, 255, 255, 0.5) 86%,
-            rgba(255, 255, 255, 0.5) 92%,
-            transparent 92%
+            transparent 55%,
+            rgba(255, 255, 255, 0.4) 55%,
+            rgba(255, 255, 255, 0.4) 63%,
+            transparent 63%,
+            transparent 78%,
+            rgba(255, 255, 255, 0.4) 78%,
+            rgba(255, 255, 255, 0.4) 86%,
+            transparent 86%
         );
 
         &:hover {

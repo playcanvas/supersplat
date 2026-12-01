@@ -204,7 +204,8 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
             const { renderer } = previewRenderer;
             const lens = events.invoke('camera.lens') as LensSettings;
             await renderer.sync();
-            const center = events.invoke('timeline.frame') as number;
+            // the paused animation time, fractional after playback, where the camera is posed
+            const center = events.invoke('timeline.time') as number;
             const { poseAt, motion } = shutterPoses(
                 renderer,
                 center,
@@ -334,7 +335,8 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
                 // the lens as the render preview uses it: depth of field, and
                 // one animation frame's shutter when the camera moves
                 const lens = events.invoke('camera.lens') as LensSettings;
-                const center = events.invoke('timeline.frame') as number;
+                // the paused animation time, fractional after playback, where the camera is posed
+                const center = events.invoke('timeline.time') as number;
                 const level = levelHorizon ?? true;
                 const shutter = lens.motionBlur ? lens.shutterAngle / 360 : 0;
                 const { poseAt, motion } = shutterPoses(renderer, center, shutter, level);
@@ -442,9 +444,12 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
         const renderImpl = async () => {
             events.fire('progressStart', i18n.t('panel.render.render-video'), true);
 
+            // cancelling stops between frames, and between a frame's samples
             let cancelled = false;
+            const cancelController = new AbortController();
             const cancelHandler = events.on('progressCancel', () => {
                 cancelled = true;
+                cancelController.abort();
             });
 
             let encoder: VideoEncoder | null = null;
@@ -626,7 +631,16 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
                     const level = levelHorizon ?? true;
                     const { poseAt, motion } = shutterPoses(referenceRenderer, center, shutterFrames, level);
                     const sampling = lensSampling(lens.samples, referenceRenderer.projection, motion);
-                    const frame = await referenceRenderer.renderFrame(poseAt, sampling);
+                    let frame;
+                    try {
+                        frame = await referenceRenderer.renderFrame(poseAt, sampling, {
+                            signal: cancelController.signal
+                        });
+                    } catch (error) {
+                        // a cancelled frame is dropped, not a failure
+                        if (cancelled) break;
+                        throw error;
+                    }
                     data.set(frame.pixels);
                     await encodeFrame(frameTime);
 

@@ -23,8 +23,12 @@ const registerTimelineEvents = (events: Events) => {
 
     // current frame
     let frame = 0;
+    // the playhead's animation time: fractional during playback, and kept when
+    // it pauses, where the camera stays posed
+    let playheadTime = 0;
 
     const setFrame = (value: number) => {
+        playheadTime = value;
         if (value !== frame) {
             frame = value;
             events.fire('timeline.frame', frame);
@@ -33,6 +37,10 @@ const registerTimelineEvents = (events: Events) => {
 
     events.function('timeline.frame', () => {
         return frame;
+    });
+
+    events.function('timeline.time', () => {
+        return playheadTime;
     });
 
     events.on('timeline.setFrame', (value: number) => {
@@ -129,6 +137,7 @@ const registerTimelineEvents = (events: Events) => {
             const end = !loop && time >= frames - 1;
             time = loop ? time % frames : Math.min(time, frames - 1);
             setFrame(Math.floor(time));
+            playheadTime = time;
             events.fire('timeline.time', time);
             if (end) {
                 setPlaying(false);

@@ -213,6 +213,21 @@ fn vertexMain(input: VertexInput) -> VertexOutput {
                 let warpedOffset = warpOffset(ndc, pixelOffset * uniform.viewportSize.zw, uniform.warpStrength);
                 output.position = vec4f((warpedCenter + warpedOffset) * w, clip.z, w);
             }
+            // a radial sort, in perspective: the depth test picks the front
+            // fragment, so it must order splats as the sort does, by the
+            // centre's distance to the camera. Points on one pixel's ray share
+            // the ratio of distance to view depth, sqrt(1 + lateral^2), so
+            // dividing the centre's distance by the ratio at each corner orders
+            // by distance at every pixel while staying a view depth for the
+            // meshes the gaussians cover (the grid, gizmos and tool overlays).
+            // Per vertex, so early depth rejection still applies
+            if (uniform.idDepthParams.x != 0.0 && uniform.clipZParams.z == 0.0) {
+                let centreLateral = ndc / uniform.idDepthParams.yz;
+                let cornerLateral = (ndc + pixelOffset * uniform.viewportSize.zw) / uniform.idDepthParams.yz;
+                let equivalent = depth * sqrt((1.0 + dot(centreLateral, centreLateral)) / (1.0 + dot(cornerLateral, cornerLateral)));
+                let ndcZ = (uniform.clipZParams.x * equivalent + uniform.clipZParams.y) / equivalent;
+                output.position.z = clamp(ndcZ, 0.0, 1.0) * output.position.w;
+            }
         #endif
     #endif
     #ifdef ID_PASS

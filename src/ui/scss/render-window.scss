@@ -60,7 +60,7 @@
     }
 }
 
-// popped out: the toolbar and image fill their own browser window
+// popped out: the content fills its own browser window
 body.render-window-popup {
     margin: 0;
     overflow: hidden;
@@ -72,7 +72,7 @@ body.render-window-popup {
     }
 }
 
-// the image, sidebar and status bar, docked or popped out. The controls are
+// the bar, image and sidebar, docked or popped out. The controls are
 // plain form controls dressed as the editor's pcui widgets
 .render-window-content {
     display: flex;
@@ -271,7 +271,7 @@ body.render-window-popup {
         }
     }
 
-    // text and icon buttons: the status bar's
+    // text and icon buttons: the bar's
     & .render-window-button {
         box-sizing: border-box;
         display: flex;
@@ -324,8 +324,8 @@ body.render-window-popup {
         min-height: 0;
     }
 
-    // the settings: a scrolling column of collapsible sections, like the
-    // editor's panels
+    // the settings: a scrolling column of sections, like the editor's panels
+    // (the bar's window part matches its width)
     & .render-window-sidebar {
         flex-shrink: 0;
         width: 256px;
@@ -411,8 +411,6 @@ body.render-window-popup {
         }
     }
 
-    // refresh and auto update, the image's size and zoom, download and the
-    // sidebar's toggle
     // the window's header: the editor's panel header (title, then controls),
     // in the darker header tone the settings panels and dialogs use over
     // section bars, with a dividing line, so it doesn't merge with the
@@ -432,7 +430,7 @@ body.render-window-popup {
 
         & > .render-window-bar-icon {
             display: flex;
-            margin: 0 2px 0 2px;
+            margin: 0 2px;
             color: $clr-hilight;
 
             & > svg {
@@ -449,40 +447,17 @@ body.render-window-popup {
             white-space: nowrap;
         }
 
-        & > .render-window-button,
-        & > .render-window-auto {
-            cursor: pointer;
-        }
-
         & > .render-window-auto {
             display: flex;
             align-items: center;
             gap: 6px;
-            margin: 0 8px 0 4px;
+            margin: 0 4px;
             cursor: pointer;
         }
 
-        & > .render-window-info {
+        & > .render-window-spacer {
             flex-grow: 1;
-            min-width: 0;
-            overflow: hidden;
-            white-space: nowrap;
-            text-overflow: ellipsis;
-            font-variant-numeric: tabular-nums;
-        }
-
-        & > .render-window-zoom {
-            min-width: 40px;
-            margin-right: 2px;
-            text-align: right;
-            font-variant-numeric: tabular-nums;
-        }
-
-        & > .render-window-separator {
-            width: 1px;
-            height: 16px;
-            margin: 0 4px;
-            background-color: $bcg-light;
+            align-self: stretch;
         }
     }
 
@@ -511,6 +486,52 @@ body.render-window-popup {
             &.pixelated {
                 image-rendering: pixelated;
             }
+        }
+
+        // the image's toolbar, floating at its bottom left: dimmed until the
+        // pointer is over the image
+        & > .render-window-image-tools {
+            position: absolute;
+            left: 8px;
+            bottom: 8px;
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            height: 28px;
+            padding: 0 2px 0 8px;
+            border-radius: 6px;
+            background-color: rgba($bcg-darker, 0.85);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+            opacity: 0.6;
+            cursor: default;
+            user-select: none;
+            transition: opacity 0.15s ease-out;
+
+            &[hidden] {
+                display: none;
+            }
+
+            & > .render-window-info,
+            & > .render-window-zoom {
+                white-space: nowrap;
+                font-variant-numeric: tabular-nums;
+            }
+
+            & > .render-window-zoom {
+                min-width: 36px;
+                text-align: right;
+            }
+
+            & > .render-window-separator {
+                width: 1px;
+                height: 14px;
+                margin: 0 6px;
+                background-color: $bcg-light;
+            }
+        }
+
+        &:hover > .render-window-image-tools {
+            opacity: 1;
         }
 
         // a small bar near the top centre: it eases forward with the render's

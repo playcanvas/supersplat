@@ -45,10 +45,10 @@ const MAX_ZOOM = 16;
  * The render window (`renderWindow.visible`, opened from the Render menu): a
  * floating, resizable window showing the current view through the reference
  * renderer with the camera's lens, while the viewport stays live and editable
- * underneath. A bar along the top (the title, render and auto update, size,
- * zoom, download, pop out or dock, close) sits over the
- * image and a sidebar of the render settings (output size, camera, depth of
- * field, motion blur, sampling). Once the view settles it renders at the
+ * underneath. A bar along the top (the title, render and auto update, pop
+ * out or dock, close) sits over the image, with a small toolbar floating on
+ * it (size, zoom, download), and a sidebar of the render settings (output
+ * size, camera, depth of field, motion blur, sampling). Once the view settles it renders at the
  * chosen size - filling the window, the viewport's, a preset (landscape or
  * portrait) or typed - showing the frame as it sharpens with a small progress
  * bar. That size is also the output size of the image and video exports
@@ -349,35 +349,47 @@ class RenderWindow extends Container {
         );
         const fixedSamples = [16, 32, 64, 128, 256];
 
-        // the bar: the title, render and auto update, what the image is, its
-        // zoom, download, pop out or dock, and close
-        const barButton = (className: string, svg?: string) => {
-            const button = el('button', `render-window-button ${className}`, bar);
-            if (svg) button.appendChild(createSvg(svg));
-            return button;
+        // the bar: the title, render and auto update; then pop out or dock,
+        // and close
+        const button = (parent: HTMLElement, className: string, svg?: string) => {
+            const element = el('button', `render-window-button ${className}`, parent);
+            if (svg) element.appendChild(createSvg(svg));
+            return element;
         };
         el('span', 'render-window-bar-icon', bar).appendChild(createSvg(cameraSvg));
         const title = el('span', 'render-window-bar-title', bar);
         // render now: with auto update off, lit while the image is out of date
-        const renderButton = barButton('render-window-icon-button', renderSvg);
+        const renderButton = button(bar, 'render-window-icon-button', renderSvg);
         // auto update (on: re-render as the view settles) or manual render
         const autoField = el('label', 'render-window-auto', bar);
         const autoSwitch = input('render-window-switch', 'checkbox', autoField);
         autoSwitch.checked = true;
         const autoText = el('span', '', autoField);
-        const info = el('span', 'render-window-info', bar);
-        const zoomLabel = el('span', 'render-window-zoom', bar);
-        const fitButton = barButton('');
-        const actualButton = barButton('');
-        actualButton.textContent = '1:1';
-        el('span', 'render-window-separator', bar);
-        const downloadButton = barButton('render-window-icon-button', downloadSvg);
+        el('span', 'render-window-spacer', bar);
         // windowed or embedded, in one place: pop out while docked, dock while popped out
-        const popOutButton = barButton('render-window-icon-button', popOutSvg);
-        const dockButton = barButton('render-window-icon-button', dockSvg);
+        const popOutButton = button(bar, 'render-window-icon-button', popOutSvg);
+        const dockButton = button(bar, 'render-window-icon-button', dockSvg);
         dockButton.hidden = true;
         // docked only: a popup closes with its window
-        const closeButton = barButton('render-window-icon-button', closeSvg);
+        const closeButton = button(bar, 'render-window-icon-button', closeSvg);
+
+        // the image's toolbar, floating at its bottom left: what the image
+        // is, its zoom and download. Its pointer and wheel events stay off the
+        // image's pan and zoom
+        const imageTools = el('div', 'render-window-image-tools', view);
+        // nothing to describe until the first frame
+        imageTools.hidden = true;
+        ['pointerdown', 'wheel', 'dblclick'].forEach((eventName) => {
+            imageTools.addEventListener(eventName, (event: Event) => event.stopPropagation());
+        });
+        const info = el('span', 'render-window-info', imageTools);
+        el('span', 'render-window-separator', imageTools);
+        const zoomLabel = el('span', 'render-window-zoom', imageTools);
+        const fitButton = button(imageTools, '');
+        const actualButton = button(imageTools, '');
+        actualButton.textContent = '1:1';
+        el('span', 'render-window-separator', imageTools);
+        const downloadButton = button(imageTools, 'render-window-icon-button', downloadSvg);
 
         const sizeModes: SizeMode[] = ['window', 'viewport', 'HD', 'QHD', '4K', 'custom'];
         i18n.onChange(() => {
@@ -633,6 +645,7 @@ class RenderWindow extends Container {
         const show = (frame: PreviewFrame, done: boolean) => {
             shown = new ImageData(new Uint8ClampedArray(frame.pixels), frame.width, frame.height);
             downloadButton.disabled = false;
+            imageTools.hidden = false;
             redraw();
             if (done) {
                 completeProgress();

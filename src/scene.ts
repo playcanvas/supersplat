@@ -157,6 +157,11 @@ class Scene {
     lockedRenderMode = false;
     lockedRender = false;
 
+    // reference renders in flight (see ReferenceRenderer.renderFrame): the GPU
+    // profiler stays off while any runs, so their passes neither use up the
+    // frame's timestamp slots nor land in the next frame's timing
+    profilerHold = 0;
+
     // viewport rendering is suspended while a document load applies its pieces:
     // layers become visible before their saved transforms arrive and the camera
     // pose is restored last, so intermediate frames would show a half-assembled
@@ -592,6 +597,11 @@ class Scene {
         this.elementsChanged = [...all].some((type) => type !== ElementType.camera);
         this.cameraChanged = all.has(ElementType.camera);
         this.editedRender = this.forceRender || this.elementsChanged;
+        // anything that changes what the viewport shows: the render preview
+        // waits for these to stop (see render-window.ts)
+        if (this.forceRender || all.size > 0) {
+            this.events.fire('scene.viewChanged');
+        }
         const stochastic = this.events.invoke('view.stochastic');
 
         // 'movement' takes the fast no-sort stochastic path only while actively
@@ -619,7 +629,7 @@ class Scene {
         // Stochastic frames are timed too: the renderer's contribution cull
         // adapts to their span (see onGpuReport).
         this.app.graphicsDevice.gpuProfiler.enabled =
-            (profiling || this.autoSampling || this.movingRender) && !this.lockedRenderMode;
+            (profiling || this.autoSampling || this.movingRender) && !this.lockedRenderMode && this.profilerHold === 0;
 
         if (this.suspendRender || this.renderHold > 0) {
             this.app.renderNextFrame = false;

@@ -1,0 +1,572 @@
+@use 'colors.scss' as *;
+@use 'layout.scss' as *;
+
+// the render window: floats over the viewport beside the scene panel,
+// dragged by its bar and resized from its corner handle. Outlined, since
+// its image is another view of the scene behind it
+#render-window {
+    top: $edge + $menu-height + 28px;
+    left: $edge + 320px + $panel-gap;
+    width: 760px;
+    height: 520px;
+    min-width: 420px;
+    min-height: 260px;
+    display: flex;
+    flex-direction: column;
+    box-shadow:
+        0 0 0 1px rgba(255, 255, 255, 0.25),
+        0 6px 20px rgba(0, 0, 0, 0.5);
+
+    &.pcui-hidden {
+        display: none;
+    }
+
+    & > .render-window-content {
+        flex-grow: 1;
+        min-height: 0;
+
+        // docked, the bar's empty parts drag the window
+        & > .render-window-bar {
+            cursor: move;
+        }
+    }
+
+    // the corner resize handle: two small diagonal grip lines, above the
+    // content (which docking re-appends after it)
+    & > .render-window-resize {
+        position: absolute;
+        z-index: 1;
+        right: 0;
+        bottom: 0;
+        width: 11px;
+        height: 11px;
+        cursor: nwse-resize;
+        touch-action: none;
+        background: linear-gradient(
+            135deg,
+            transparent 55%,
+            rgba(255, 255, 255, 0.4) 55%,
+            rgba(255, 255, 255, 0.4) 63%,
+            transparent 63%,
+            transparent 78%,
+            rgba(255, 255, 255, 0.4) 78%,
+            rgba(255, 255, 255, 0.4) 86%,
+            transparent 86%
+        );
+
+        &:hover {
+            background-color: rgba(255, 102, 0, 0.25);
+        }
+    }
+}
+
+// popped out: the content fills its own browser window
+body.render-window-popup {
+    margin: 0;
+    overflow: hidden;
+    background-color: $bcg-primary;
+
+    & > .render-window-content {
+        width: 100vw;
+        height: 100vh;
+    }
+}
+
+// the bar, image and sidebar, docked or popped out. The controls are
+// plain form controls dressed as the editor's pcui widgets
+.render-window-content {
+    display: flex;
+    flex-direction: column;
+    font-size: 12px;
+    color: $text-secondary;
+
+    // inputs and selects: pcui's input elements
+    & .render-window-select,
+    & .render-window-number {
+        box-sizing: border-box;
+        height: 24px;
+        margin: 0;
+        padding: 0 6px;
+        border: 1px solid $bcg-darker;
+        border-radius: 2px;
+        background-color: $bcg-dark;
+        color: $text-secondary;
+        font-family: inconsolatamedium, Monaco, Menlo, 'Ubuntu Mono', Consolas, source-code-pro, monospace;
+        font-size: 12px;
+        outline: none;
+        transition:
+            color 100ms,
+            background-color 100ms,
+            box-shadow 100ms;
+
+        &:hover:not(:disabled) {
+            background-color: $bcg-darker;
+            color: $text-primary;
+            box-shadow: 0 0 2px 1px rgba($clr-hilight, 0.3);
+        }
+
+        &:focus {
+            background-color: $bcg-darkest;
+            color: $text-primary;
+            box-shadow: 0 0 0 1px rgba($clr-hilight, 0.3);
+        }
+
+        &:disabled {
+            color: $text-darkest;
+        }
+
+        &::placeholder {
+            color: $text-darkest;
+        }
+    }
+
+    & .render-window-select {
+        appearance: none;
+        padding-right: 22px;
+        cursor: pointer;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath d='M0 0h8L4 5z' fill='%23aaa'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 8px center;
+    }
+
+    & .render-window-number {
+        appearance: textfield;
+
+        &::-webkit-inner-spin-button,
+        &::-webkit-outer-spin-button {
+            appearance: none;
+            margin: 0;
+        }
+    }
+
+    // the aperture: drag it sideways like an aperture ring, click to type
+    & .render-window-stop:not(:focus) {
+        cursor: ew-resize;
+    }
+
+    // a value field beside a bar: pcui's slider (the field a quarter, the bar
+    // the rest, a narrow handle on a thin bar)
+    & .render-window-slider {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+
+        & > .render-window-number {
+            flex: 0 0 40px;
+            width: 40px;
+            min-width: 0;
+            padding: 0 4px;
+        }
+
+        & > .render-window-range {
+            flex: 1 1 0;
+            min-width: 0;
+            height: 16px;
+            margin: 0;
+            appearance: none;
+            background: none;
+            cursor: pointer;
+            outline: none;
+
+            &::-webkit-slider-runnable-track {
+                box-sizing: border-box;
+                height: 6px;
+                border: 1px solid $bcg-darker;
+                background-color: $bcg-dark;
+            }
+
+            &::-moz-range-track {
+                box-sizing: border-box;
+                height: 6px;
+                border: 1px solid $bcg-darker;
+                background-color: $bcg-dark;
+            }
+
+            &::-webkit-slider-thumb {
+                appearance: none;
+                box-sizing: border-box;
+                width: 8px;
+                height: 16px;
+                margin-top: -6px;
+                border: 1px solid $bcg-darker;
+                border-radius: 0;
+                background-color: $text-darkest;
+                cursor: ew-resize;
+            }
+
+            &::-moz-range-thumb {
+                box-sizing: border-box;
+                width: 8px;
+                height: 16px;
+                border: 1px solid $bcg-darker;
+                border-radius: 0;
+                background-color: $text-darkest;
+                cursor: ew-resize;
+            }
+
+            &:hover::-webkit-slider-thumb,
+            &:focus-visible::-webkit-slider-thumb,
+            &:active::-webkit-slider-thumb {
+                border-color: $bcg-darkest;
+                background-color: $text-primary;
+            }
+
+            &:hover::-moz-range-thumb,
+            &:focus-visible::-moz-range-thumb,
+            &:active::-moz-range-thumb {
+                border-color: $bcg-darkest;
+                background-color: $text-primary;
+            }
+        }
+    }
+
+    // on/off: the settings panel's toggle switches
+    & .render-window-switch {
+        appearance: none;
+        position: relative;
+        flex-shrink: 0;
+        box-sizing: border-box;
+        width: 30px;
+        height: 16px;
+        margin: 0;
+        border: 1px solid $bcg-darker;
+        border-radius: 8px;
+        background-color: $bcg-dark;
+        cursor: pointer;
+        outline: none;
+        transition:
+            background-color 100ms,
+            box-shadow 100ms,
+            opacity 100ms;
+
+        &::after {
+            content: '';
+            position: absolute;
+            top: 1px;
+            left: 1px;
+            width: 12px;
+            height: 12px;
+            border-radius: 6px;
+            background-color: $clr-default;
+            transition: left 100ms ease;
+        }
+
+        &:checked {
+            background-color: $clr-hilight;
+
+            &::after {
+                left: 15px;
+                background-color: $clr-active;
+            }
+        }
+
+        &:hover:not(:disabled),
+        &:focus-visible {
+            box-shadow: 0 0 2px 1px rgba($clr-hilight, 0.3);
+        }
+
+        &:disabled {
+            opacity: 0.4;
+            cursor: default;
+        }
+    }
+
+    // text and icon buttons: the bar's
+    & .render-window-button {
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        height: 24px;
+        padding: 0 6px;
+        border: none;
+        border-radius: 4px;
+        background: none;
+        color: $clr-default;
+        font: inherit;
+        cursor: pointer;
+        outline: none;
+
+        &:hover:not(:disabled) {
+            color: $clr-hilight;
+            background-color: $bcg-darkest;
+        }
+
+        &:focus-visible {
+            box-shadow: 0 0 0 1px $clr-hilight;
+        }
+
+        &:disabled {
+            color: $clr-disabled;
+            cursor: default;
+        }
+
+        &.active {
+            color: $clr-hilight;
+        }
+
+        &[hidden] {
+            display: none;
+        }
+
+        &.render-window-icon-button {
+            padding: 0 4px;
+
+            & > svg {
+                width: 16px;
+                height: 16px;
+            }
+        }
+    }
+
+    & > .render-window-body {
+        flex-grow: 1;
+        display: flex;
+        min-height: 0;
+    }
+
+    // the settings: a scrolling column of sections, like the editor's panels
+    // (the bar's window part matches its width)
+    & .render-window-sidebar {
+        flex-shrink: 0;
+        width: 256px;
+        overflow-y: auto;
+        background-color: $bcg-primary;
+        box-shadow: inset 1px 0 0 $bcg-darker;
+
+        & > .render-window-section {
+            & > .render-window-section-header {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                height: 28px;
+                padding: 0 10px;
+                background-color: $bcg-dark;
+                color: $text-primary;
+                font-size: 11px;
+                font-weight: bold;
+                text-transform: uppercase;
+                user-select: none;
+
+                // a switch's bar toggles it
+                &:is(label) {
+                    cursor: pointer;
+                }
+
+                & > .render-window-section-label {
+                    flex-grow: 1;
+                    overflow: hidden;
+                    white-space: nowrap;
+                    text-overflow: ellipsis;
+                }
+            }
+
+            & > .render-window-section-rows {
+                padding: 2px 0 4px;
+            }
+        }
+
+        // label + control rows sharing one control column
+        & .render-window-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            height: 28px;
+            padding: 0 10px;
+
+            &:hover {
+                background-color: rgba(255, 255, 255, 0.03);
+            }
+
+            & > .render-window-row-label {
+                flex-grow: 1;
+                min-width: 0;
+                overflow: hidden;
+                white-space: nowrap;
+                text-overflow: ellipsis;
+            }
+
+            & > .render-window-select,
+            & > .render-window-number,
+            & > .render-window-size,
+            & > .render-window-slider {
+                flex: 0 0 124px;
+                width: 124px;
+            }
+
+            & > .render-window-size {
+                display: flex;
+                align-items: center;
+                gap: 4px;
+
+                & > .render-window-number {
+                    flex: 1 1 0;
+                    min-width: 0;
+                    padding: 0 4px;
+                }
+
+                & > .render-window-times {
+                    color: $text-darkest;
+                }
+            }
+        }
+    }
+
+    // the window's header: the editor's panel header (title, then controls),
+    // in the darker header tone the settings panels and dialogs use over
+    // section bars, with a dividing line, so it doesn't merge with the
+    // sidebar's first section
+    & > .render-window-bar {
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        height: 32px;
+        padding: 0 4px;
+        background-color: $bcg-darker;
+        box-shadow: 0 1px 0 $bcg-darkest;
+        position: relative;
+        z-index: 1;
+        user-select: none;
+
+        & > .render-window-bar-icon {
+            display: flex;
+            margin: 0 2px;
+            color: $clr-hilight;
+
+            & > svg {
+                width: 20px;
+                height: 20px;
+            }
+        }
+
+        & > .render-window-bar-title {
+            margin-right: 10px;
+            color: $text-primary;
+            font-weight: bold;
+            text-transform: uppercase;
+            white-space: nowrap;
+        }
+
+        & > .render-window-auto {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin: 0 4px;
+            cursor: pointer;
+        }
+
+        & > .render-window-spacer {
+            flex-grow: 1;
+            align-self: stretch;
+        }
+    }
+
+    & .render-window-view {
+        position: relative;
+        flex-grow: 1;
+        min-width: 0;
+        overflow: hidden;
+        background-color: $bcg-darkest;
+
+        &.pannable {
+            cursor: grab;
+        }
+
+        &.panning {
+            cursor: grabbing;
+        }
+
+        // sized and placed by the zoom and pan
+        & > .render-window-image {
+            position: absolute;
+            left: 0;
+            top: 0;
+            transform-origin: 0 0;
+
+            &.pixelated {
+                image-rendering: pixelated;
+            }
+        }
+
+        // the image's toolbar, floating at its bottom left: dimmed until the
+        // pointer is over the image
+        & > .render-window-image-tools {
+            position: absolute;
+            left: 8px;
+            bottom: 8px;
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            height: 28px;
+            padding: 0 2px 0 8px;
+            border-radius: 6px;
+            background-color: rgba($bcg-darker, 0.85);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+            opacity: 0.6;
+            cursor: default;
+            user-select: none;
+            transition: opacity 0.15s ease-out;
+
+            &[hidden] {
+                display: none;
+            }
+
+            & > .render-window-info,
+            & > .render-window-zoom {
+                white-space: nowrap;
+                font-variant-numeric: tabular-nums;
+            }
+
+            & > .render-window-zoom {
+                min-width: 36px;
+                text-align: right;
+            }
+
+            & > .render-window-separator {
+                width: 1px;
+                height: 14px;
+                margin: 0 6px;
+                background-color: $bcg-light;
+            }
+        }
+
+        &:hover > .render-window-image-tools {
+            opacity: 1;
+        }
+
+        // a small bar near the top centre: it eases forward with the render's
+        // progress, and on completion fills and fades away
+        & > .render-window-progress {
+            position: absolute;
+            top: 10px;
+            left: 50%;
+            width: min(160px, 50%);
+            height: 4px;
+            transform: translateX(-50%);
+            border-radius: 2px;
+            opacity: 0;
+            pointer-events: none;
+            background-color: rgba(0, 0, 0, 0.45);
+            box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.25);
+            transition: opacity 0.3s ease-out;
+
+            &.active {
+                opacity: 1;
+            }
+
+            &.done {
+                opacity: 0;
+                transition: opacity 0.9s ease-in 0.25s;
+            }
+
+            & > .render-window-progress-fill {
+                width: 0%;
+                height: 100%;
+                border-radius: 2px;
+                background-color: $clr-hilight;
+                box-shadow: 0 0 4px rgba($clr-hilight, 0.5);
+                transition: width 0.35s ease-out;
+            }
+        }
+    }
+}

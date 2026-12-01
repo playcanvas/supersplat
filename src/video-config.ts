@@ -8,7 +8,6 @@ type VideoSettings = {
     height: number;
     bitrate: number;
     transparentBg: boolean;
-    showDebug: boolean;
     format: 'mp4' | 'webm' | 'mov' | 'mkv';
     codec: VideoCodecChoice;
     projection?: 'standard' | 'equirect';

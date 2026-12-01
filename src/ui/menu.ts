@@ -409,6 +409,13 @@ class Menu extends Container {
 
         const renderMenuPanel = new MenuPanel([
             {
+                text: () => i18n.t('menu.render.preview'),
+                onSelect: () => events.fire('renderWindow.setVisible', true)
+            },
+            {
+                // separator
+            },
+            {
                 text: () => i18n.t('menu.render.image', { ellipsis: true }),
                 icon: createSvg(sceneExport),
                 onSelect: async () => await events.invoke('show.imageSettingsDialog')

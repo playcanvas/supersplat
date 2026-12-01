@@ -12,6 +12,7 @@ import { Events } from './events';
 import { initFileHandler } from './file-handler';
 import { FileReadBlockedError, readHandle, repickBlocked } from './file-read';
 import { registerIframeApi } from './iframe-api';
+import { registerLensEvents } from './lens';
 import { registerPreferences } from './preferences';
 import { registerPublishEvents } from './publish';
 import { registerRenderEvents } from './render';
@@ -121,6 +122,8 @@ const main = async () => {
     registerTransformHandlerEvents(events);
     registerPublishEvents(events);
     registerIframeApi(events);
+    // before the ui: the settings panel and export dialogs read the lens as they are built
+    registerLensEvents(events);
 
     // initialize shortcuts
     const shortcutManager = new ShortcutManager(events);

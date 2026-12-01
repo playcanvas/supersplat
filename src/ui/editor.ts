@@ -26,6 +26,7 @@ import type { ShowOptions } from './popup';
 import { Popup } from './popup';
 import { Progress } from './progress';
 import { PublishSettingsDialog } from './publish-settings-dialog';
+import { RenderWindow } from './render-window';
 import { RightToolbar } from './right-toolbar';
 import { ScenePanel } from './scene-panel';
 import { SettingsPanel } from './settings-panel';
@@ -151,6 +152,7 @@ class EditorUI {
         // which can extend past the panel bounds, paint above them
         canvasContainer.append(settingsPanel);
         canvasContainer.append(overlaysPanel);
+        canvasContainer.append(new RenderWindow(events));
 
         // view axes container
         const viewCube = new ViewCube(events);

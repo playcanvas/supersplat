@@ -213,6 +213,31 @@ fn vertexMain(input: VertexInput) -> VertexOutput {
                 let warpedOffset = warpOffset(ndc, pixelOffset * uniform.viewportSize.zw, uniform.warpStrength);
                 output.position = vec4f((warpedCenter + warpedOffset) * w, clip.z, w);
             }
+            // a radial sort, in perspective: the depth test picks the front
+            // fragment, so it must order splats as the sort does, by the
+            // centre's distance to the camera. Points on one pixel's ray share
+            // the ratio of distance to view depth, k = sqrt(1 + lateral^2), so
+            // the centre's distance divided by k at a pixel orders by distance
+            // there while staying a view depth for the meshes the gaussians
+            // cover (the grid, gizmos and tool overlays). k isn't linear across
+            // the quad, which interpolates linearly, so it takes k's tangent
+            // plane at the centre: exact at the centre, where the splat is most
+            // opaque, and interpolated exactly whatever the quad's size (its
+            // corners' true k would place a large quad's centre far too near).
+            // Each splat has its own plane, so large off-centre splats that
+            // overlap can still misorder; exact per-pixel k would cost early-z,
+            // and a constant distance would misplace splats against meshes.
+            // Per vertex, so early depth rejection still applies
+            if (uniform.idDepthParams.x != 0.0 && uniform.clipZParams.z == 0.0) {
+                let centreLateral = ndc / uniform.idDepthParams.yz;
+                let cornerLateral = (ndc + pixelOffset * uniform.viewportSize.zw) / uniform.idDepthParams.yz;
+                let centreK = sqrt(1.0 + dot(centreLateral, centreLateral));
+                let cornerK = max(centreK + dot(centreLateral, cornerLateral - centreLateral) / centreK, 1e-3);
+                // view depth = distance / k, so ndc z = x + y / view depth is affine in k
+                let distance = depth * centreK;
+                let ndcZ = uniform.clipZParams.x + uniform.clipZParams.y * cornerK / distance;
+                output.position.z = clamp(ndcZ, 0.0, 1.0) * output.position.w;
+            }
         #endif
     #endif
     #ifdef ID_PASS

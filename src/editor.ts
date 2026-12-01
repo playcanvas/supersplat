@@ -15,6 +15,8 @@ import type { Element } from './element';
 import { ElementType } from './element';
 import type { Events } from './events';
 import type { GridPlane } from './infinite-grid';
+import { defaultLens } from './lens';
+import type { LensSettings } from './lens';
 import type { Scene } from './scene';
 import { runSelectionGesture } from './selection-gesture';
 import { packRegion, emptyRegion, rectRegion } from './selection-rectangle';
@@ -22,31 +24,26 @@ import type { Splat } from './splat';
 import { VIEW_MODES } from './view-mode';
 import type { ViewMode } from './view-mode';
 
-// view settings as stored in documents
+// view settings as stored in documents: the four colours, and the camera's
+// settings (tone mapping and the lens; the field of view is saved with the
+// camera). How the editor navigates and the viewport's speed trade-offs are
+// the user's preferences; older documents also carry some of those (SH bands,
+// fly speed, overlays...), and loading ignores them
 type ViewSettings = {
     bgColor: number[];
-    selectedColor: number[];
-    unselectedColor: number[];
-    lockedColor: number[];
+    selectedColor?: number[];
+    unselectedColor?: number[];
+    lockedColor?: number[];
     // true once the unselected colour's alpha is the unselected markers'
     // opacity. Before that v3 ignored it, and documents carry the old 0.5
     // default, so they load it as 1 and keep looking as they did
     unselectedAlphaOpacity?: boolean;
-    shBands: number;
-    centersSize: number;
-    outlineSelection: boolean;
-    showGrid: boolean;
-    gridPlanes?: GridPlane[];
-    // documents before the per-plane toggles stored a single plane
-    gridPlane?: GridPlane;
-    showBound: boolean;
-    showBoundDimensions?: boolean;
-    showCameraPoses?: boolean;
-    showCameraInfo?: boolean;
-    flySpeed: number;
-    fovDolly?: boolean;
+    // documents before it have none: the editor's default
+    toneMapping?: string;
     // documents before the setting have none: 'auto'
     antiAlias?: AntiAliasMode;
+    // the reference renders' lens; documents before it have the defaults
+    lens?: Partial<LensSettings>;
 };
 
 // register for editor and scene events
@@ -96,12 +93,10 @@ const registerEditorEvents = (events: Events, editHistory: EditHistory, scene: S
 
     // antialiasing compensation (see AntiAliasMode). Scene state, saved with
     // the document rather than as a preference: whether splats were trained
-    // with antialiasing belongs to the capture, so a new scene starts at 'auto'.
-    // It isn't an edit, so it counts as unsaved against the value last saved
-    // or loaded (savedAntiAlias) rather than through the edit history
+    // with antialiasing belongs to the capture. A new scene starts 'on', as
+    // supersplat-viewer renders by default
 
-    let antiAlias: AntiAliasMode = 'auto';
-    let savedAntiAlias: AntiAliasMode = 'auto';
+    let antiAlias: AntiAliasMode = 'on';
 
     const setAntiAlias = (value: AntiAliasMode) => {
         if (value !== antiAlias) {
@@ -118,18 +113,20 @@ const registerEditorEvents = (events: Events, editHistory: EditHistory, scene: S
         setAntiAlias(value);
     });
 
-    events.on('scene.clear', () => {
-        setAntiAlias('auto');
-        savedAntiAlias = 'auto';
-    });
+    // the document's view settings aren't edits, so they count as unsaved
+    // against the values last saved or loaded (savedView) rather than through
+    // the edit history. Set at the end of registration, once they hold their
+    // starting values
+    let savedView = '';
+    const viewSnapshot = () => JSON.stringify(events.invoke('docSerialize.view'));
 
     events.function('scene.dirty', () => {
-        return editHistory.cursor !== lastExportCursor || antiAlias !== savedAntiAlias;
+        return editHistory.cursor !== lastExportCursor || viewSnapshot() !== savedView;
     });
 
     events.on('doc.saved', () => {
         lastExportCursor = editHistory.cursor;
-        savedAntiAlias = antiAlias;
+        savedView = viewSnapshot();
     });
 
     // force render on some events
@@ -1320,54 +1317,57 @@ const registerEditorEvents = (events: Events, editHistory: EditHistory, scene: S
     events.fire('view.sortMode', sortMode);
 
     // doc serialization
-    events.function('docSerialize.view', () => {
-        const packC = (c: Color) => [c.r, c.g, c.b, c.a];
+    events.function('docSerialize.view', (): ViewSettings => {
+        const pack = (c: Color) => [c.r, c.g, c.b, c.a];
+        const bg = events.invoke('bgClr') as Color;
         return {
-            bgColor: packC(events.invoke('bgClr')),
-            selectedColor: packC(events.invoke('selectedClr')),
-            unselectedColor: packC(events.invoke('unselectedClr')),
-            lockedColor: packC(events.invoke('lockedClr')),
+            bgColor: pack(bg),
+            selectedColor: pack(events.invoke('selectedClr')),
+            unselectedColor: pack(events.invoke('unselectedClr')),
+            lockedColor: pack(events.invoke('lockedClr')),
             unselectedAlphaOpacity: true,
-            shBands: events.invoke('view.bands'),
-            centersSize: events.invoke('view.centerSize'),
-            outlineSelection: events.invoke('view.outlineSelection'),
-            showGrid: events.invoke('grid.visible'),
-            gridPlanes: events.invoke('grid.planes'),
-            showBound: events.invoke('camera.bound'),
-            showBoundDimensions: events.invoke('camera.boundDimensions'),
-            showCameraPoses: events.invoke('camera.showPoses'),
-            showCameraInfo: events.invoke('camera.showInfo'),
-            flySpeed: events.invoke('camera.flySpeed'),
-            fovDolly: events.invoke('camera.fovDolly'),
-            antiAlias: events.invoke('view.antiAlias')
+            toneMapping: events.invoke('camera.tonemapping'),
+            antiAlias: events.invoke('view.antiAlias'),
+            lens: events.invoke('camera.lens')
         };
     });
 
     events.function('docDeserialize.view', (docView: ViewSettings) => {
         events.fire('setBgClr', new Color(docView.bgColor));
-        events.fire('setSelectedClr', new Color(docView.selectedColor));
-        const unselectedClr = new Color(docView.unselectedColor);
-        if (!docView.unselectedAlphaOpacity) {
-            unselectedClr.a = 1;
+        if (docView.selectedColor) events.fire('setSelectedClr', new Color(docView.selectedColor));
+        if (docView.unselectedColor) {
+            const unselectedClr = new Color(docView.unselectedColor);
+            if (!docView.unselectedAlphaOpacity) {
+                unselectedClr.a = 1;
+            }
+            events.fire('setUnselectedClr', unselectedClr);
         }
-        events.fire('setUnselectedClr', unselectedClr);
-        events.fire('setLockedClr', new Color(docView.lockedColor));
-        events.fire('view.setBands', docView.shBands);
-        events.fire('view.setCenterSize', docView.centersSize);
-        events.fire('view.setOutlineSelection', docView.outlineSelection);
-        events.fire('grid.setVisible', docView.showGrid);
-        // documents before the per-plane toggles stored a single gridPlane
-        events.fire('grid.setPlanes', docView.gridPlanes ?? [docView.gridPlane ?? 'xz']);
-        events.fire('camera.setBound', docView.showBound);
-        events.fire('camera.setBoundDimensions', docView.showBoundDimensions ?? false);
-        events.fire('camera.setShowPoses', docView.showCameraPoses ?? false);
-        events.fire('camera.setShowInfo', docView.showCameraInfo ?? false);
-        events.fire('camera.setFlySpeed', docView.flySpeed);
-        events.fire('camera.setFovDolly', docView.fovDolly ?? false);
+        if (docView.lockedColor) events.fire('setLockedClr', new Color(docView.lockedColor));
+        // older documents keep it on the camera, restored just before
+        events.fire('camera.setTonemapping', docView.toneMapping ?? events.invoke('camera.tonemapping'));
+        // documents from before the setting were authored with 'auto'
         events.fire('view.setAntiAlias', docView.antiAlias ?? 'auto');
-        // the loaded value is the saved one: loading leaves the document clean
-        savedAntiAlias = antiAlias;
+        events.fire('camera.setLens', { ...defaultLens(), ...docView.lens });
+        // the loaded values are the saved ones: loading leaves the document clean
+        savedView = viewSnapshot();
     });
+
+    // a new scene starts the document's view settings from the defaults
+    events.on('scene.clear', () => {
+        const color = (c: { r: number; g: number; b: number; a: number }) => new Color(c.r, c.g, c.b, c.a);
+        const { config } = scene;
+        events.fire('setBgClr', color(config.bgClr));
+        events.fire('setSelectedClr', color(config.selectedClr));
+        events.fire('setUnselectedClr', color(config.unselectedClr));
+        events.fire('setLockedClr', color(config.lockedClr));
+        events.fire('camera.setFov', config.camera.fov);
+        events.fire('camera.setTonemapping', config.camera.toneMapping);
+        setAntiAlias('on');
+        events.fire('camera.setLens', defaultLens());
+        savedView = viewSnapshot();
+    });
+
+    savedView = viewSnapshot();
 };
 
 export { registerEditorEvents };

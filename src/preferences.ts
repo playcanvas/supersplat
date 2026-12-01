@@ -1,4 +1,4 @@
-import { Color } from 'playcanvas';
+import type { Color } from 'playcanvas';
 
 import type { Events } from './events';
 import type { SceneConfig } from './scene-config';
@@ -72,43 +72,10 @@ const registerPreferences = (events: Events, config: SceneConfig, urlArgs: objec
             planes.every((p) => ['xz', 'xy', 'yz'].includes(p))
         );
     };
-    const isColor = (v: PrefValue) =>
-        Array.isArray(v) && v.length === 4 && v.every((c) => typeof c === 'number' && c >= 0 && c <= 1);
 
-    const color = (
-        key: string,
-        setCommand: string,
-        getDefault: () => { r: number; g: number; b: number; a: number }
-    ): Descriptor => ({
-        key,
-        setCommand,
-        group: 'preferences',
-        urlPath: key,
-        getDefault: () => {
-            const c = getDefault();
-            return new Color(c.r, c.g, c.b, c.a);
-        },
-        validate: isColor,
-        toEvent: (v: PrefValue) => {
-            const a = v as number[];
-            return new Color(a[0], a[1], a[2], a[3]);
-        },
-        fromEvent: (c: Color) => [c.r, c.g, c.b, c.a]
-    });
-
+    // the four colours and the camera's settings (field of view, tone mapping,
+    // lens) are saved with the document instead, as is anti-aliasing
     const descriptors: Descriptor[] = [
-        color('bgClr', 'setBgClr', () => config.bgClr),
-        color('selectedClr', 'setSelectedClr', () => config.selectedClr),
-        color('unselectedClr', 'setUnselectedClr', () => config.unselectedClr),
-        color('lockedClr', 'setLockedClr', () => config.lockedClr),
-        {
-            key: 'camera.tonemapping',
-            setCommand: 'camera.setTonemapping',
-            urlPath: 'camera.toneMapping',
-            getDefault: () => config.camera.toneMapping,
-            validate: isEnum(['linear', 'neutral', 'aces', 'aces2', 'filmic', 'hejl']),
-            group: 'preferences'
-        },
         {
             key: 'camera.fovDolly',
             setCommand: 'camera.setFovDolly',
@@ -117,19 +84,11 @@ const registerPreferences = (events: Events, config: SceneConfig, urlArgs: objec
             group: 'preferences'
         },
         {
-            key: 'camera.fov',
-            setCommand: 'camera.setFov',
-            urlPath: 'camera.fov',
-            getDefault: () => config.camera.fov,
-            validate: isNumber(10, 120),
-            group: 'preferences'
-        },
-        {
             key: 'view.bands',
             setCommand: 'view.setBands',
             urlPath: 'show.shBands',
             getDefault: () => config.show.shBands,
-            validate: (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 3,
+            validate: (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 4,
             group: 'preferences'
         },
         {
@@ -281,6 +240,13 @@ const registerPreferences = (events: Events, config: SceneConfig, urlArgs: objec
             validate: isBool,
             group: 'overlays'
         },
+        // the render preview opens in its own window, or embedded in the editor
+        {
+            key: 'renderWindow.windowed',
+            setCommand: 'renderWindow.setWindowed',
+            getDefault: () => true,
+            validate: isBool
+        },
         {
             key: 'camera.controlMode',
             setCommand: 'camera.setControlMode',
@@ -292,13 +258,7 @@ const registerPreferences = (events: Events, config: SceneConfig, urlArgs: objec
     // 3.0-3.7 stored the appearance as flat keys per footprint mode. Derive
     // what the global switches can take from them; the rest is dropped, since
     // keys without a descriptor never survive a load
-    const migrate = (stored: Record<string, unknown>, version: number) => {
-        // version 1 ignored the unselected colour's alpha, so a customised
-        // colour still carries the old 0.5 default; keep its markers opaque
-        const unselected = stored.unselectedClr;
-        if (version < 2 && Array.isArray(unselected) && unselected.length === 4) {
-            unselected[3] = 1;
-        }
+    const migrate = (stored: Record<string, unknown>) => {
         if (stored['view.mode'] === undefined && typeof stored['selection.footprint'] === 'number') {
             stored['view.mode'] = stored['selection.footprint'] > 0 ? 'rings' : 'centers';
         }
@@ -328,7 +288,7 @@ const registerPreferences = (events: Events, config: SceneConfig, urlArgs: objec
                 const blob = JSON.parse(raw);
                 const version = blob?.version;
                 if ((version === 1 || version === storageVersion) && typeof blob.values === 'object' && blob.values) {
-                    migrate(blob.values, version);
+                    migrate(blob.values);
                     for (const descriptor of descriptors) {
                         const value = blob.values[descriptor.key];
                         if (value !== undefined && descriptor.validate(value)) {

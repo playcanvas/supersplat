@@ -21,6 +21,13 @@ type PackedPose = {
     fov?: number;
 };
 
+// the camera on the track at one frame
+type TrackPose = {
+    position: Vec3;
+    target: Vec3;
+    fov: number;
+};
+
 type PoseSet = {
     name: string;
     poses: PackedPose[];
@@ -37,6 +44,8 @@ class CameraAnimTrack implements AnimTrack {
     private poses: Pose[] = [];
     private events: Events;
     private onTimelineChange: ((frame: number) => void) | null = null;
+    // the track's pose at a frame, without moving the camera; null without keys
+    private sample: ((frame: number) => TrackPose) | null = null;
 
     constructor(events: Events) {
         this.events = events;
@@ -157,6 +166,16 @@ class CameraAnimTrack implements AnimTrack {
         this.onTimelineChange?.(frame);
     }
 
+    /**
+     * The track's pose at a frame, leaving the camera where it is.
+     *
+     * @param frame - The frame, fractional between keys.
+     * @returns A new pose, or null when the track has no keys.
+     */
+    poseAt(frame: number): TrackPose | null {
+        return this.sample?.(frame) ?? null;
+    }
+
     clear(): void {
         this.poses.length = 0;
         this.onTimelineChange = null;
@@ -258,6 +277,14 @@ class CameraAnimTrack implements AnimTrack {
             const result: number[] = [];
             const pose = { position: new Vec3(), target: new Vec3(), fov: 0 };
 
+            this.sample = (frame: number) => {
+                spline.evaluate(frame, result);
+                return {
+                    position: new Vec3(result[0], result[1], result[2]),
+                    target: new Vec3(result[3], result[4], result[5]),
+                    fov: result[6]
+                };
+            };
             this.onTimelineChange = (frame: number) => {
                 spline.evaluate(frame, result);
                 pose.position.set(result[0], result[1], result[2]);
@@ -270,10 +297,12 @@ class CameraAnimTrack implements AnimTrack {
             const p = orderedPoses[0];
             const pose = { position: p.position.clone(), target: p.target.clone(), fov: p.fov };
 
+            this.sample = () => ({ position: pose.position.clone(), target: pose.target.clone(), fov: pose.fov });
             this.onTimelineChange = () => {
                 this.events.fire('camera.setPose', pose, 0);
             };
         } else {
+            this.sample = null;
             this.onTimelineChange = null;
         }
 
@@ -298,6 +327,11 @@ const registerCameraPosesEvents = (events: Events) => {
     // expose poses
     events.function('camera.poses', () => {
         return track.getPoses();
+    });
+
+    // the track's pose at a frame without moving the camera (null without keys)
+    events.function('camera.trackPose', (frame: number) => {
+        return track.poseAt(frame);
     });
 
     events.on('camera.loadPoses', (poses: Pose[]) => {
@@ -353,4 +387,5 @@ const registerCameraPosesEvents = (events: Events) => {
     });
 };
 
+export type { TrackPose };
 export { registerCameraPosesEvents, CameraAnimTrack, Pose };

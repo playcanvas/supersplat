@@ -23,8 +23,12 @@ const registerTimelineEvents = (events: Events) => {
 
     // current frame
     let frame = 0;
+    // the playhead's animation time: fractional during playback, and kept when
+    // it pauses, where the camera stays posed
+    let playheadTime = 0;
 
     const setFrame = (value: number) => {
+        playheadTime = value;
         if (value !== frame) {
             frame = value;
             events.fire('timeline.frame', frame);
@@ -33,6 +37,15 @@ const registerTimelineEvents = (events: Events) => {
 
     events.function('timeline.frame', () => {
         return frame;
+    });
+
+    events.function('timeline.time', () => {
+        return playheadTime;
+    });
+
+    // whoever poses the scene at a time (playback, video export) moves the playhead there
+    events.on('timeline.time', (time: number) => {
+        playheadTime = time;
     });
 
     events.on('timeline.setFrame', (value: number) => {
@@ -232,6 +245,7 @@ const registerTimelineEvents = (events: Events) => {
         frames = data.frames ?? 180;
         frameRate = data.frameRate ?? 30;
         frame = data.frame ?? 0;
+        playheadTime = frame;
         smoothness = data.smoothness ?? 1;
         loop = data.loop ?? true;
 

@@ -70,7 +70,9 @@ class ImageSettingsDialog extends Container {
 
         // preset
 
-        // 360 output is 2:1 equirectangular (mirrors video's presets)
+        // standard output takes the Render Preview's size; 360 output is 2:1
+        // equirectangular (mirrors video's presets)
+        let outputSize = { width: 1920, height: 1080 };
         const buildPresetOptions = () => {
             return projectionSelect.value === 'equirect'
                 ? [
@@ -83,11 +85,10 @@ class ImageSettingsDialog extends Container {
                       { v: 'custom', t: i18n.t('popup.render-image.resolution.custom') }
                   ]
                 : [
-                      { v: 'viewport', t: i18n.t('popup.render-image.resolution.current') },
-                      { v: 'HD', t: 'HD' },
-                      { v: 'QHD', t: 'QHD' },
-                      { v: '4K', t: '4K' },
-                      { v: 'custom', t: i18n.t('popup.render-image.resolution.custom') }
+                      {
+                          v: 'output',
+                          t: `${outputSize.width}×${outputSize.height} · ${i18n.t('menu.render.preview')}`
+                      }
                   ];
         };
 
@@ -95,7 +96,7 @@ class ImageSettingsDialog extends Container {
         i18n.bindText(presetLabel, 'popup.render-image.preset');
         const presetSelect = new SelectInput({
             class: 'select',
-            defaultValue: 'viewport'
+            defaultValue: 'output'
         });
         i18n.bindOptions(presetSelect, buildPresetOptions);
         const presetRow = new Container({ class: 'row' });
@@ -174,15 +175,6 @@ class ImageSettingsDialog extends Container {
         transparentBgRow.append(transparentBgLabel);
         transparentBgRow.append(transparentBgBoolean);
 
-        // show debug overlays
-
-        const showDebugLabel = new Label({ class: 'label' });
-        i18n.bindText(showDebugLabel, 'popup.render-image.show-debug-overlays');
-        const showDebugBoolean = new BooleanInput({ class: 'boolean', value: false });
-        const showDebugRow = new Container({ class: 'row' });
-        showDebugRow.append(showDebugLabel);
-        showDebugRow.append(showDebugBoolean);
-
         // content
 
         const content = new Container({ id: 'content' });
@@ -192,7 +184,6 @@ class ImageSettingsDialog extends Container {
         content.append(formatRow);
         content.append(qualityRow);
         content.append(transparentBgRow);
-        content.append(showDebugRow);
         content.append(levelHorizonRow);
 
         // footer
@@ -218,16 +209,11 @@ class ImageSettingsDialog extends Container {
 
         this.append(dialog);
 
-        let targetSize: { width: number; height: number };
-
         // Handle custom resolution activation
 
         const updateResolution = () => {
             const widths: Record<string, number> = {
-                viewport: targetSize.width,
-                HD: 1920,
-                QHD: 2560,
-                '4K': 3840,
+                output: outputSize.width,
                 '360-1k': 1024,
                 '360-2k': 2048,
                 '360-4k': 3840,
@@ -237,10 +223,7 @@ class ImageSettingsDialog extends Container {
             };
 
             const heights: Record<string, number> = {
-                viewport: targetSize.height,
-                HD: 1080,
-                QHD: 1440,
-                '4K': 2160,
+                output: outputSize.height,
                 '360-1k': 512,
                 '360-2k': 1024,
                 '360-4k': 1920,
@@ -263,15 +246,17 @@ class ImageSettingsDialog extends Container {
             }
         });
 
-        // sync the ui to the selected projection: 360 renders are 2:1
-        // equirectangular without debug overlays, and gain a level horizon toggle
+        // sync the ui to the selected projection: standard renders take the
+        // Render Preview's size, 360 renders choose a 2:1 equirectangular size
+        // and gain a level horizon toggle
         const syncProjection = () => {
             const is360 = projectionSelect.value === 'equirect';
             presetSelect.options = buildPresetOptions();
-            presetSelect.value = is360 ? '360-4k' : 'viewport';
+            presetSelect.value = is360 ? '360-4k' : 'output';
+            presetSelect.enabled = is360;
+            resolutionRow.hidden = !is360;
             resolutionRow.enabled = presetSelect.value === 'custom';
             updateResolution();
-            showDebugRow.hidden = is360;
             levelHorizonRow.hidden = !is360;
         };
 
@@ -303,13 +288,18 @@ class ImageSettingsDialog extends Container {
 
         // reset UI and configure for current state
         const reset = () => {
-            updateResolution();
+            // the Render Preview's size may have changed (a chosen 360 size stays)
+            if (projectionSelect.value === 'equirect') {
+                updateResolution();
+            } else {
+                syncProjection();
+            }
         };
 
         // function implementations
 
         this.show = () => {
-            targetSize = events.invoke('targetSize');
+            outputSize = events.invoke('render.outputSize');
 
             reset();
 
@@ -331,7 +321,6 @@ class ImageSettingsDialog extends Container {
                         width,
                         height,
                         transparentBg: format !== 'jpeg' && transparentBgBoolean.value,
-                        showDebug: !is360 && showDebugBoolean.value,
                         format,
                         quality: format === 'jpeg' ? qualitySlider.value / 100 : undefined,
                         projection: (is360 ? 'equirect' : 'standard') as 'standard' | 'equirect',

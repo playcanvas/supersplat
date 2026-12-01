@@ -152,7 +152,7 @@ class EditorUI {
         // which can extend past the panel bounds, paint above them
         canvasContainer.append(settingsPanel);
         canvasContainer.append(overlaysPanel);
-        canvasContainer.append(new RenderWindow(events, tooltips));
+        canvasContainer.append(new RenderWindow(events));
 
         // view axes container
         const viewCube = new ViewCube(events);

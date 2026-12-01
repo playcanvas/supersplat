@@ -1,14 +1,15 @@
-import { Container, Label } from '@playcanvas/pcui';
+import { Container } from '@playcanvas/pcui';
 
 import type { Events } from '../events';
 import type { LensSamples, LensSettings } from '../lens';
 
 import { i18n } from './localization';
+import cameraSvg from './svg/camera-panel.svg';
 import closeSvg from './svg/close.svg';
+import dockSvg from './svg/dock.svg';
 import downloadSvg from './svg/download.svg';
 import popOutSvg from './svg/pop-out.svg';
-import refreshSvg from './svg/reset.svg';
-import type { Tooltips } from './tooltips';
+import renderSvg from './svg/render.svg';
 
 const createSvg = (svgString: string) => {
     const decodedStr = decodeURIComponent(svgString.substring('data:image/svg+xml,'.length));
@@ -28,6 +29,12 @@ type SizeMode = 'window' | 'viewport' | 'HD' | 'QHD' | '4K' | 'custom';
 const PRESET_SIZES: Record<string, [number, number]> = { HD: [1920, 1080], QHD: [2560, 1440], '4K': [3840, 2160] };
 const MAX_SIZE = 16000;
 
+// the aperture control's steps: a camera's third stops from f/0.7 to f/64
+const F_STOPS = [
+    0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.4, 1.6, 1.8, 2, 2.2, 2.5, 2.8, 3.2, 3.5, 4, 4.5, 5, 5.6, 6.3, 7.1, 8, 9, 10, 11, 13,
+    14, 16, 18, 20, 22, 25, 29, 32, 36, 40, 45, 51, 57, 64
+];
+
 // how long the view must stay unchanged before a render starts
 const SETTLE_MS = 250;
 
@@ -35,24 +42,28 @@ const SETTLE_MS = 250;
 const MAX_ZOOM = 16;
 
 /**
- * The render preview (`renderWindow.visible`, opened from the Render menu): a
+ * The render window (`renderWindow.visible`, opened from the Render menu): a
  * floating, resizable window showing the current view through the reference
  * renderer with the camera's lens, while the viewport stays live and editable
- * underneath. Once the view settles it renders at the chosen size - fitted to
- * the window, the viewport's, a preset (landscape or portrait) or typed -
- * showing the frame as it sharpens with a small progress bar. That size is
- * also the output size of the image and video exports (`render.outputSize`). Any change to what the viewport shows
+ * underneath. A bar along the top (the title, render and auto update, size,
+ * zoom, download, pop out or dock, close) sits over the
+ * image and a sidebar of the render settings (output size, camera, depth of
+ * field, motion blur, sampling). Once the view settles it renders at the
+ * chosen size - filling the window, the viewport's, a preset (landscape or
+ * portrait) or typed - showing the frame as it sharpens with a small progress
+ * bar. That size is also the output size of the image and video exports
+ * (`render.outputSize`). Any change to what the viewport shows
  * (`scene.viewChanged`), to the lens or to the size aborts a render in flight
  * and renders again on the next settle; the last image stays up meanwhile.
  * The image zooms with the wheel (about the cursor), pans by dragging, and
- * downloads as a PNG at full size. The window is dragged by its header and
- * resized from its corner; the header's pop-out button moves the toolbar and
- * image into a popup browser window of their own (rendering still happens
- * here, only the pixels are drawn there), and closing that window docks them back.
- * The toolbar uses plain form controls so it works in either window.
+ * downloads as a PNG at full size. The window is dragged by its bar and
+ * resized from its corner. The content can instead live in a popup browser
+ * window of its own (rendering still happens here, only the pixels are drawn
+ * there); see `renderWindow.windowed` below. The content uses plain form
+ * controls so it works in either window.
  */
 class RenderWindow extends Container {
-    constructor(events: Events, tooltips: Tooltips) {
+    constructor(events: Events) {
         super({ id: 'render-window', class: 'panel', hidden: true });
 
         // keep its pointer events from reaching the camera controls
@@ -60,35 +71,9 @@ class RenderWindow extends Container {
             this.dom.addEventListener(eventName, (event: Event) => event.stopPropagation());
         });
 
-        // header
-
-        const header = new Container({ class: 'panel-header' });
-        const label = new Label({ class: 'panel-header-label' });
-        i18n.bindText(label, 'panel.render-preview');
-        const headerButton = (svg: string, labelKey: string) => {
-            const button = new Container({ class: 'panel-header-button' });
-            button.dom.appendChild(createSvg(svg));
-            button.dom.setAttribute('role', 'button');
-            button.dom.setAttribute('tabindex', '0');
-            i18n.onChange(() => button.dom.setAttribute('aria-label', i18n.t(labelKey)), button);
-            button.dom.addEventListener('keydown', (event: KeyboardEvent) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    button.dom.click();
-                }
-            });
-            tooltips.register(button, () => i18n.t(labelKey), 'top');
-            return button;
-        };
-        const popOutButton = headerButton(popOutSvg, 'panel.render-preview.pop-out');
-        const closeButton = headerButton(closeSvg, 'panel.close');
-        header.append(label);
-        header.append(popOutButton);
-        header.append(closeButton);
-        this.append(header);
-
-        // toolbar: size, the lens strip's toggle, zoom and download (plain
-        // controls; see above)
+        // the content - the bar, image and settings sidebar - moves between
+        // the panel and a popup, so it is built from plain controls, styled
+        // like the editor's (pcui's widgets misbehave in another document)
 
         const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, parent: HTMLElement) => {
             const element = document.createElement(tag);
@@ -96,43 +81,307 @@ class RenderWindow extends Container {
             parent.appendChild(element);
             return element;
         };
+        const input = (className: string, type: string, parent: HTMLElement) => {
+            const element = el('input', className, parent);
+            element.type = type;
+            return element;
+        };
+        const options = (select: HTMLSelectElement, entries: [string, string][]) => {
+            const value = select.value;
+            select.replaceChildren(
+                ...entries.map(([v, t]) => {
+                    const option = document.createElement('option');
+                    option.value = v;
+                    option.textContent = t;
+                    return option;
+                })
+            );
+            if (value) select.value = value;
+        };
 
-        // the toolbar and image move together between the panel and a popup
-        // font-regular: the editor's font comes from its elements' class, not the page,
-        // so the content carries it into a popup
+        // font-regular: the editor's font comes from its elements' class, not
+        // the page, so the content carries it into a popup
         const content = el('div', 'render-window-content font-regular', this.dom);
-        const toolbar = el('div', 'render-window-toolbar', content);
+        // the bar: the window's header, docked or popped out
+        const bar = el('div', 'render-window-bar', content);
+        const body = el('div', 'render-window-body', content);
 
-        const sizeSelect = el('select', 'render-window-select', toolbar);
-        const widthInput = el('input', 'render-window-number', toolbar);
-        el('span', 'render-window-times', toolbar).textContent = '×';
-        const heightInput = el('input', 'render-window-number', toolbar);
-        [widthInput, heightInput].forEach((input) => {
-            input.type = 'number';
-            input.min = '16';
-            input.max = `${MAX_SIZE}`;
-            input.step = '1';
-        });
-        // portrait: the presets with width and height swapped
-        const portraitButton = el('button', 'render-window-button', toolbar);
-        // only the presets have an orientation to flip (Fit Window is the default)
-        portraitButton.disabled = true;
-        const lensButton = el('button', 'render-window-button active', toolbar);
-        // auto update (on: re-render as the view settles) or manual refresh
-        const autoButton = el('button', 'render-window-button active', toolbar);
-        const refreshButton = el('button', 'render-window-button render-window-icon-button', toolbar);
-        refreshButton.appendChild(createSvg(refreshSvg));
-        el('span', 'render-window-spacer', toolbar);
-        const zoomLabel = el('span', 'render-window-zoom', toolbar);
-        const fitButton = el('button', 'render-window-button', toolbar);
-        const actualButton = el('button', 'render-window-button', toolbar);
+        // the image, with a small progress bar over it
+        const view = el('div', 'render-window-view', body);
+        const image = el('canvas', 'render-window-image', view);
+        // nothing to show until the first frame
+        image.width = 0;
+        image.height = 0;
+        const progressBar = el('div', 'render-window-progress', view);
+        const fill = el('div', 'render-window-progress-fill', progressBar);
+
+        // the settings sidebar: sections of label + control rows, like the
+        // editor's panels. The camera's settings are saved with the document
+        // and the image and video exports use them too
+        const sidebar = el('div', 'render-window-sidebar', body);
+
+        // a section; `toggleTooltipKey` puts an on/off switch in its header,
+        // which then toggles it from anywhere along the bar
+        const section = (labelKey: string, toggleTooltipKey?: string) => {
+            const root = el('div', 'render-window-section', sidebar);
+            const header = el(toggleTooltipKey ? 'label' : 'div', 'render-window-section-header', root);
+            const title = el('span', 'render-window-section-label', header);
+            const toggle = toggleTooltipKey ? input('render-window-switch', 'checkbox', header) : null;
+            const rows = el('div', 'render-window-section-rows', root);
+            i18n.onChange(() => {
+                title.textContent = i18n.t(labelKey);
+                if (toggle) header.title = i18n.t(toggleTooltipKey);
+            }, this);
+            return { rows, toggle };
+        };
+
+        // a label + control row; the label carries the tooltip
+        const row = <T extends HTMLElement>(rows: HTMLElement, labelKey: string, tooltipKey: string, control: T) => {
+            const line = el('label', 'render-window-row', rows);
+            const text = el('span', 'render-window-row-label', line);
+            line.appendChild(control);
+            i18n.onChange(() => {
+                text.textContent = i18n.t(labelKey);
+                line.title = i18n.t(tooltipKey);
+            }, this);
+            return control;
+        };
+        const select = () => {
+            const element = document.createElement('select');
+            element.className = 'render-window-select';
+            return element;
+        };
+        const number = (min: string, max: string, step: string) => {
+            const element = document.createElement('input');
+            element.className = 'render-window-number';
+            element.type = 'number';
+            Object.assign(element, { min, max, step });
+            return element;
+        };
+        // the aperture, shown as f/N: like a camera's aperture ring, dragging
+        // sideways, the wheel or the arrow keys step through the third stops,
+        // and clicking without dragging types any f-number
+        const fStop = (onChange: (value: number) => void) => {
+            const element = document.createElement('input');
+            element.className = 'render-window-number render-window-stop';
+            element.type = 'text';
+            element.inputMode = 'decimal';
+            let value = 2.8;
+            const show = () => {
+                element.value = `f/${value}`;
+            };
+            const set = (next: number) => {
+                if (!Number.isFinite(next) || next <= 0 || next === value) {
+                    show();
+                    return;
+                }
+                value = next;
+                show();
+                onChange(value);
+            };
+            // the next stop above (dir 1) or below (-1), from a typed value too
+            const step = (dir: number) => {
+                const next =
+                    dir > 0
+                        ? F_STOPS.find((stop) => stop > value + 1e-6)
+                        : [...F_STOPS].reverse().find((stop) => stop < value - 1e-6);
+                if (next !== undefined) set(next);
+            };
+            element.addEventListener('change', () => set(Number(element.value.replace(/^\s*f\s*\/\s*/i, ''))));
+            element.addEventListener('blur', show);
+            element.addEventListener('keydown', (event: KeyboardEvent) => {
+                if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    step(event.key === 'ArrowUp' ? 1 : -1);
+                    element.select();
+                } else if (event.key === 'Enter') {
+                    element.blur();
+                }
+            });
+            element.addEventListener(
+                'wheel',
+                (event: WheelEvent) => {
+                    event.preventDefault();
+                    if (event.deltaY !== 0) step(event.deltaY < 0 ? 1 : -1);
+                },
+                { passive: false }
+            );
+            // a drag of DRAG_STEP pixels moves one stop; a click edits
+            const DRAG_STEP = 8;
+            element.addEventListener('pointerdown', (event: PointerEvent) => {
+                if (event.button !== 0 || element.ownerDocument.activeElement === element) return;
+                event.preventDefault();
+                element.setPointerCapture(event.pointerId);
+                const startX = event.clientX;
+                let moved = 0;
+                let dragging = false;
+                const move = (e: PointerEvent) => {
+                    const stops = Math.trunc((e.clientX - startX) / DRAG_STEP);
+                    if (stops !== 0) dragging = true;
+                    while (moved < stops) {
+                        step(1);
+                        moved++;
+                    }
+                    while (moved > stops) {
+                        step(-1);
+                        moved--;
+                    }
+                };
+                const up = () => {
+                    element.removeEventListener('pointermove', move);
+                    element.removeEventListener('pointerup', up);
+                    element.removeEventListener('pointercancel', up);
+                    if (!dragging) {
+                        element.focus();
+                        element.select();
+                    }
+                };
+                element.addEventListener('pointermove', move);
+                element.addEventListener('pointerup', up);
+                element.addEventListener('pointercancel', up);
+            });
+            show();
+            return {
+                element,
+                setValue: (next: number) => {
+                    value = next;
+                    if (element.ownerDocument.activeElement !== element) show();
+                }
+            };
+        };
+        // a slider with its value field, like pcui's
+        const slider = (min: number, max: number, onChange: (value: number) => void) => {
+            const element = document.createElement('div');
+            element.className = 'render-window-slider';
+            const field = input('render-window-number', 'number', element);
+            const range = input('render-window-range', 'range', element);
+            for (const control of [field, range]) Object.assign(control, { min: `${min}`, max: `${max}`, step: '1' });
+            const setValue = (value: number) => {
+                field.value = `${value}`;
+                range.value = `${value}`;
+            };
+            range.addEventListener('input', () => {
+                field.value = range.value;
+            });
+            range.addEventListener('change', () => onChange(Number(range.value)));
+            field.addEventListener('change', () => onChange(Number(field.value)));
+            return { element, setValue };
+        };
+        const toggleSwitch = () => {
+            const element = document.createElement('input');
+            element.className = 'render-window-switch';
+            element.type = 'checkbox';
+            return element;
+        };
+
+        // output: the render's size, which the exports use too
+        const output = section('panel.render-preview.section-output');
+        const sizeSelect = row(output.rows, 'panel.render-preview.size', 'panel.render-preview.size.tooltip', select());
+        const sizeFields = document.createElement('div');
+        sizeFields.className = 'render-window-size';
+        const widthInput = input('render-window-number', 'number', sizeFields);
+        el('span', 'render-window-times', sizeFields).textContent = '×';
+        const heightInput = input('render-window-number', 'number', sizeFields);
+        [widthInput, heightInput].forEach((field) =>
+            Object.assign(field, { min: '16', max: `${MAX_SIZE}`, step: '1' })
+        );
+        row(output.rows, 'panel.render-preview.resolution', 'panel.render-preview.size.tooltip', sizeFields);
+        // portrait: the presets with width and height swapped; only the
+        // presets have an orientation to flip (Fit Window is the default)
+        const portraitSwitch = row(
+            output.rows,
+            'panel.render-preview.portrait',
+            'panel.render-preview.portrait.tooltip',
+            toggleSwitch()
+        );
+        portraitSwitch.disabled = true;
+
+        // camera: field of view, tone mapping and anti-aliasing, which the
+        // viewport shows too (and the Preferences panel duplicates)
+        const camera = section('panel.settings.section-camera');
+        const fov = row(camera.rows, 'panel.settings.fov', 'panel.settings.fov.tooltip', number('10', '120', '1'));
+        const toneMapping = row(
+            camera.rows,
+            'panel.settings.tone-mapping',
+            'panel.settings.tone-mapping.tooltip',
+            select()
+        );
+        const toneMappings = ['linear', 'neutral', 'aces', 'aces2', 'filmic', 'hejl'];
+        const antiAlias = row(camera.rows, 'panel.settings.anti-alias', 'panel.settings.anti-alias.tooltip', select());
+        const antiAliasModes = ['auto', 'on', 'off'];
+
+        // depth of field and motion blur: switched in their headers, their
+        // settings editable either way
+        const depthOfField = section(
+            'panel.render-preview.depth-of-field',
+            'panel.render-preview.depth-of-field.tooltip'
+        );
+        const dof = depthOfField.toggle!;
+        const aperture = fStop((value) => setLens({ fStop: value }));
+        row(
+            depthOfField.rows,
+            'panel.render-preview.aperture',
+            'panel.render-preview.aperture.tooltip',
+            aperture.element
+        );
+        const focus = row(
+            depthOfField.rows,
+            'panel.render-preview.focus-distance',
+            'panel.render-preview.focus-distance.tooltip',
+            number('0.001', '', '0.1')
+        );
+        const motion = section('panel.render-preview.motion-blur', 'panel.render-preview.motion-blur.tooltip');
+        const motionBlur = motion.toggle!;
+        const shutter = slider(0, 360, (value) => setLens({ shutterAngle: value }));
+        row(
+            motion.rows,
+            'panel.render-preview.shutter-angle',
+            'panel.render-preview.shutter-angle.tooltip',
+            shutter.element
+        );
+
+        const sampling = section('panel.render-preview.section-sampling');
+        const samples = row(
+            sampling.rows,
+            'panel.render-preview.samples',
+            'panel.render-preview.samples.tooltip',
+            select()
+        );
+        const fixedSamples = [16, 32, 64, 128, 256];
+
+        // the bar: the title, render and auto update, what the image is, its
+        // zoom, download, pop out or dock, and close
+        const barButton = (className: string, svg?: string) => {
+            const button = el('button', `render-window-button ${className}`, bar);
+            if (svg) button.appendChild(createSvg(svg));
+            return button;
+        };
+        el('span', 'render-window-bar-icon', bar).appendChild(createSvg(cameraSvg));
+        const title = el('span', 'render-window-bar-title', bar);
+        // render now: with auto update off, lit while the image is out of date
+        const renderButton = barButton('render-window-icon-button', renderSvg);
+        // auto update (on: re-render as the view settles) or manual render
+        const autoField = el('label', 'render-window-auto', bar);
+        const autoSwitch = input('render-window-switch', 'checkbox', autoField);
+        autoSwitch.checked = true;
+        const autoText = el('span', '', autoField);
+        const info = el('span', 'render-window-info', bar);
+        const zoomLabel = el('span', 'render-window-zoom', bar);
+        const fitButton = barButton('');
+        const actualButton = barButton('');
         actualButton.textContent = '1:1';
-        const downloadButton = el('button', 'render-window-button render-window-icon-button', toolbar);
-        downloadButton.appendChild(createSvg(downloadSvg));
+        el('span', 'render-window-separator', bar);
+        const downloadButton = barButton('render-window-icon-button', downloadSvg);
+        // windowed or embedded, in one place: pop out while docked, dock while popped out
+        const popOutButton = barButton('render-window-icon-button', popOutSvg);
+        const dockButton = barButton('render-window-icon-button', dockSvg);
+        dockButton.hidden = true;
+        // docked only: a popup closes with its window
+        const closeButton = barButton('render-window-icon-button', closeSvg);
 
         const sizeModes: SizeMode[] = ['window', 'viewport', 'HD', 'QHD', '4K', 'custom'];
         i18n.onChange(() => {
-            const labels: Record<SizeMode, string> = {
+            const sizeLabels: Record<SizeMode, string> = {
                 window: i18n.t('panel.render-preview.size.window'),
                 viewport: i18n.t('panel.render-preview.size.viewport'),
                 HD: 'HD',
@@ -140,148 +389,39 @@ class RenderWindow extends Container {
                 '4K': '4K',
                 custom: i18n.t('panel.render-preview.size.custom')
             };
-            const value = sizeSelect.value || 'window';
-            sizeSelect.replaceChildren(
-                ...sizeModes.map((mode) => {
-                    const option = document.createElement('option');
-                    option.value = mode;
-                    option.textContent = labels[mode];
-                    return option;
-                })
+            options(
+                sizeSelect,
+                sizeModes.map((mode) => [mode, sizeLabels[mode]])
             );
-            sizeSelect.value = value;
-            sizeSelect.title = i18n.t('panel.render-preview.size');
+            if (!sizeSelect.value) sizeSelect.value = 'window';
+            options(
+                toneMapping,
+                toneMappings.map((mode) => [mode, i18n.t(`panel.settings.tone-mapping.${mode}`)])
+            );
+            options(
+                antiAlias,
+                antiAliasModes.map((mode) => [mode, i18n.t(`panel.settings.anti-alias.${mode}`)])
+            );
+            options(samples, [
+                ['draft', i18n.t('panel.render-preview.samples.draft')],
+                ['normal', i18n.t('panel.render-preview.samples.normal')],
+                ['high', i18n.t('panel.render-preview.samples.high')],
+                ...fixedSamples.map(
+                    (n) => [`${n}`, i18n.t('panel.render-preview.samples.fixed', { count: n })] as [string, string]
+                )
+            ]);
+            focus.placeholder = i18n.t('panel.render-preview.focus-distance.target');
+            title.textContent = i18n.t('panel.render-preview');
+            renderButton.title = i18n.t('panel.render-preview.refresh');
+            closeButton.title = i18n.t('panel.close');
+            autoText.textContent = i18n.t('panel.render-preview.auto');
+            autoField.title = i18n.t('panel.render-preview.auto.tooltip');
             fitButton.textContent = i18n.t('panel.render-preview.zoom-fit');
             fitButton.title = i18n.t('panel.render-preview.zoom-fit.tooltip');
             actualButton.title = i18n.t('panel.render-preview.zoom-actual');
             downloadButton.title = i18n.t('panel.render-preview.download');
-            portraitButton.textContent = i18n.t('panel.render-preview.portrait');
-            portraitButton.title = i18n.t('panel.render-preview.portrait.tooltip');
-            lensButton.textContent = i18n.t('panel.render-preview.camera');
-            lensButton.title = i18n.t('panel.render-preview.camera.tooltip');
-            autoButton.textContent = i18n.t('panel.render-preview.auto');
-            autoButton.title = i18n.t('panel.render-preview.auto.tooltip');
-            refreshButton.title = i18n.t('panel.render-preview.refresh');
-        }, this);
-
-        // the camera strip: the camera's settings - field of view, tone mapping
-        // and anti-aliasing, which the viewport shows too (all three are also
-        // in the Preferences panel), and the lens renders apply:
-        // depth of field, motion blur and samples. Saved with the document;
-        // the image and video exports apply them too. Shown until its toggle
-        // hides it
-
-        const lensStrip = el('div', 'render-window-lens', content);
-        const lensField = <T extends HTMLElement>(control: T, labelKey: string, tooltipKey: string) => {
-            const field = el('label', 'render-window-field', lensStrip);
-            const text = el('span', 'render-window-field-label', field);
-            field.appendChild(control);
-            i18n.onChange(() => {
-                text.textContent = i18n.t(labelKey);
-                field.title = i18n.t(tooltipKey);
-            }, this);
-            return control;
-        };
-        const input = (className: string, type: string) => {
-            const element = document.createElement('input');
-            element.className = className;
-            element.type = type;
-            return element;
-        };
-
-        const fov = lensField(
-            input('render-window-number', 'number'),
-            'panel.settings.fov',
-            'panel.settings.fov.tooltip'
-        );
-        Object.assign(fov, { min: '10', max: '120', step: '1' });
-        const toneMapping = lensField(
-            document.createElement('select'),
-            'panel.settings.tone-mapping',
-            'panel.settings.tone-mapping.tooltip'
-        );
-        toneMapping.className = 'render-window-select';
-        const toneMappings = ['linear', 'neutral', 'aces', 'aces2', 'filmic', 'hejl'];
-        const antiAlias = lensField(
-            document.createElement('select'),
-            'panel.settings.anti-alias',
-            'panel.settings.anti-alias.tooltip'
-        );
-        antiAlias.className = 'render-window-select';
-        const antiAliasModes = ['auto', 'on', 'off'];
-        const dof = lensField(
-            input('render-window-check', 'checkbox'),
-            'panel.render-preview.depth-of-field',
-            'panel.render-preview.depth-of-field.tooltip'
-        );
-        const aperture = lensField(
-            input('render-window-number', 'number'),
-            'panel.render-preview.aperture',
-            'panel.render-preview.aperture.tooltip'
-        );
-        Object.assign(aperture, { min: '0.5', max: '64', step: '0.1' });
-        const focus = lensField(
-            input('render-window-number render-window-number-wide', 'number'),
-            'panel.render-preview.focus-distance',
-            'panel.render-preview.focus-distance.tooltip'
-        );
-        Object.assign(focus, { min: '0.001', step: '0.1' });
-        const motionBlur = lensField(
-            input('render-window-check', 'checkbox'),
-            'panel.render-preview.motion-blur',
-            'panel.render-preview.motion-blur.tooltip'
-        );
-        const shutter = lensField(
-            input('render-window-number', 'number'),
-            'panel.render-preview.shutter-angle',
-            'panel.render-preview.shutter-angle.tooltip'
-        );
-        Object.assign(shutter, { min: '0', max: '360', step: '1' });
-        const samples = lensField(
-            document.createElement('select'),
-            'panel.render-preview.samples',
-            'panel.render-preview.samples.tooltip'
-        );
-        samples.className = 'render-window-select';
-
-        const fixedSamples = [16, 32, 64, 128, 256];
-        i18n.onChange(() => {
-            focus.placeholder = i18n.t('panel.render-preview.focus-distance.target');
-            const value = samples.value;
-            samples.replaceChildren(
-                ...[
-                    ['draft', i18n.t('panel.render-preview.samples.draft')],
-                    ['normal', i18n.t('panel.render-preview.samples.normal')],
-                    ['high', i18n.t('panel.render-preview.samples.high')],
-                    ...fixedSamples.map((n) => [`${n}`, i18n.t('panel.render-preview.samples.fixed', { count: n })])
-                ].map(([v, t]) => {
-                    const option = document.createElement('option');
-                    option.value = v;
-                    option.textContent = t;
-                    return option;
-                })
-            );
-            samples.value = value;
-            const toneValue = toneMapping.value || 'linear';
-            toneMapping.replaceChildren(
-                ...toneMappings.map((mode) => {
-                    const option = document.createElement('option');
-                    option.value = mode;
-                    option.textContent = i18n.t(`panel.settings.tone-mapping.${mode}`);
-                    return option;
-                })
-            );
-            toneMapping.value = toneValue;
-            const antiAliasValue = antiAlias.value || 'on';
-            antiAlias.replaceChildren(
-                ...antiAliasModes.map((mode) => {
-                    const option = document.createElement('option');
-                    option.value = mode;
-                    option.textContent = i18n.t(`panel.settings.anti-alias.${mode}`);
-                    return option;
-                })
-            );
-            antiAlias.value = antiAliasValue;
+            popOutButton.title = i18n.t('panel.render-preview.pop-out');
+            dockButton.title = i18n.t('panel.render-preview.dock');
         }, this);
 
         // the field of view and tone mapping live on the camera
@@ -307,10 +447,10 @@ class RenderWindow extends Container {
 
         const showLens = (lens: LensSettings) => {
             dof.checked = lens.depthOfField;
-            aperture.value = `${lens.fStop}`;
+            aperture.setValue(lens.fStop);
             focus.value = lens.focusDistance === null ? '' : `${lens.focusDistance}`;
             motionBlur.checked = lens.motionBlur;
-            shutter.value = `${lens.shutterAngle}`;
+            shutter.setValue(lens.shutterAngle);
             samples.value = `${lens.samples}`;
         };
         events.on('camera.lens', showLens);
@@ -322,43 +462,27 @@ class RenderWindow extends Container {
             showLens(events.invoke('camera.lens'));
         };
         dof.addEventListener('change', () => setLens({ depthOfField: dof.checked }));
-        aperture.addEventListener('change', () => setLens({ fStop: Number(aperture.value) }));
         focus.addEventListener('change', () => {
             const text = focus.value.trim();
             setLens({ focusDistance: text === '' ? null : Number(text) });
         });
         motionBlur.addEventListener('change', () => setLens({ motionBlur: motionBlur.checked }));
-        shutter.addEventListener('change', () => setLens({ shutterAngle: Number(shutter.value) }));
         samples.addEventListener('change', () => {
             const value = samples.value;
             const adaptive = value === 'draft' || value === 'normal' || value === 'high';
             setLens({ samples: (adaptive ? value : Number(value)) as LensSamples });
         });
 
-        lensButton.addEventListener('click', () => {
-            const hidden = lensStrip.classList.toggle('collapsed');
-            lensButton.classList.toggle('active', !hidden);
-        });
-
-        // the image
-
-        const view = el('div', 'render-window-view', content);
-        const image = el('canvas', 'render-window-image', view);
-        // nothing to show until the first frame
-        image.width = 0;
-        image.height = 0;
-        const bar = el('div', 'render-window-progress', view);
-        const fill = el('div', 'render-window-progress-fill', bar);
-
-        // drag the window by the header, kept inside the canvas container
-        header.dom.addEventListener('pointerdown', (event: PointerEvent) => {
-            const target = event.target as Node;
-            if (event.button !== 0 || closeButton.dom.contains(target) || popOutButton.dom.contains(target)) return;
+        // drag the docked window by its bar (not its controls), kept inside
+        // the canvas container
+        bar.addEventListener('pointerdown', (event: PointerEvent) => {
+            const target = event.target as Element;
+            if (event.button !== 0 || popup || target.closest('button, input, label')) return;
             const parent = this.dom.parentElement.getBoundingClientRect();
             const rect = this.dom.getBoundingClientRect();
             const dx = event.clientX - rect.left;
             const dy = event.clientY - rect.top;
-            header.dom.setPointerCapture(event.pointerId);
+            bar.setPointerCapture(event.pointerId);
             const move = (e: PointerEvent) => {
                 const left = Math.min(Math.max(0, e.clientX - dx - parent.left), parent.width - rect.width);
                 const top = Math.min(Math.max(0, e.clientY - dy - parent.top), parent.height - rect.height);
@@ -366,27 +490,27 @@ class RenderWindow extends Container {
                 this.dom.style.top = `${top}px`;
             };
             const up = () => {
-                header.dom.removeEventListener('pointermove', move);
-                header.dom.removeEventListener('pointerup', up);
-                header.dom.removeEventListener('pointercancel', up);
+                bar.removeEventListener('pointermove', move);
+                bar.removeEventListener('pointerup', up);
+                bar.removeEventListener('pointercancel', up);
             };
-            header.dom.addEventListener('pointermove', move);
-            header.dom.addEventListener('pointerup', up);
-            header.dom.addEventListener('pointercancel', up);
+            bar.addEventListener('pointermove', move);
+            bar.addEventListener('pointerup', up);
+            bar.addEventListener('pointercancel', up);
         });
 
-        // the bar's states: running at a fraction, complete (fades out), or reset
+        // the progress bar's states: running at a fraction, complete (fades out), or reset
         const setProgress = (fraction: number) => {
-            bar.classList.add('active');
-            bar.classList.remove('done');
+            progressBar.classList.add('active');
+            progressBar.classList.remove('done');
             fill.style.width = `${Math.max(2, fraction * 100)}%`;
         };
         const completeProgress = () => {
             fill.style.width = '100%';
-            bar.classList.add('done');
+            progressBar.classList.add('done');
         };
         const resetProgress = () => {
-            bar.classList.remove('active', 'done');
+            progressBar.classList.remove('active', 'done');
             fill.style.width = '0%';
         };
 
@@ -537,21 +661,28 @@ class RenderWindow extends Container {
 
         let portrait = false;
 
-        // the size the next render takes; `fitted` is false for the exports,
-        // which render Fit Window at the viewport's size (the same framing)
-        const renderSize = (fitted = true): [number, number] => {
+        // the window's size in device pixels, kept for the exports while the
+        // preview is closed (whose view then has no size)
+        let windowSize: [number, number] | null = null;
+
+        // the size the next render takes, which the exports use too. Fit Window
+        // fills the window, so resizing it frames the shot
+        const renderSize = (): [number, number] => {
             const mode = sizeSelect.value as SizeMode;
-            // the viewport's size (a hidden canvas reports 0)
-            const target = events.invoke('targetSize') as { width: number; height: number };
-            const tw = Math.max(16, target.width);
-            const th = Math.max(16, target.height);
-            if (mode === 'window' && fitted) {
-                // the viewport's aspect, fitted inside the view
+            if (mode === 'window' && view.clientWidth && view.clientHeight) {
                 const dpr = viewWindow().devicePixelRatio;
-                const scale = Math.min((view.clientWidth * dpr) / tw, (view.clientHeight * dpr) / th);
-                return [Math.max(16, Math.round(tw * scale)), Math.max(16, Math.round(th * scale))];
+                windowSize = [
+                    Math.max(16, Math.round(view.clientWidth * dpr)),
+                    Math.max(16, Math.round(view.clientHeight * dpr))
+                ];
             }
-            if (mode === 'window' || mode === 'viewport') return [tw, th];
+            if (mode === 'window' && windowSize) return windowSize;
+            if (mode === 'window' || mode === 'viewport') {
+                // the viewport's size (a hidden canvas reports 0); Fit Window
+                // before the preview has ever been open too
+                const target = events.invoke('targetSize') as { width: number; height: number };
+                return [Math.max(16, target.width), Math.max(16, target.height)];
+            }
             if (mode === 'custom') {
                 const read = (input: HTMLInputElement) =>
                     Math.min(MAX_SIZE, Math.max(16, Math.round(Number(input.value) || 16)));
@@ -562,7 +693,7 @@ class RenderWindow extends Container {
         };
 
         events.function('render.outputSize', () => {
-            const [width, height] = renderSize(false);
+            const [width, height] = renderSize();
             return { width, height };
         });
 
@@ -571,7 +702,7 @@ class RenderWindow extends Container {
             const custom = sizeSelect.value === 'custom';
             widthInput.disabled = !custom;
             heightInput.disabled = !custom;
-            portraitButton.disabled = !(sizeSelect.value in PRESET_SIZES);
+            portraitSwitch.disabled = !(sizeSelect.value in PRESET_SIZES);
             if (!custom) {
                 const [w, h] = renderSize();
                 widthInput.value = `${w}`;
@@ -596,6 +727,7 @@ class RenderWindow extends Container {
                 if (ctl.signal.aborted) return;
                 syncSizeFields();
                 const [width, height] = renderSize();
+                info.textContent = `${width} × ${height}`;
                 const result = (await events.invoke(
                     'render.preview',
                     width,
@@ -633,10 +765,11 @@ class RenderWindow extends Container {
             }
         };
 
-        // auto update re-renders once a change settles; manual waits for
-        // Refresh, which lights up while the image is out of date
+        // auto update re-renders once a change settles (the render button is
+        // then disabled); manual waits for the render button, which lights up
+        // while the image is out of date
         let auto = true;
-        const setStale = (stale: boolean) => refreshButton.classList.toggle('active', stale);
+        const setStale = (stale: boolean) => renderButton.classList.toggle('active', stale);
         const changed = () => {
             if (!open) return;
             if (auto) {
@@ -645,25 +778,25 @@ class RenderWindow extends Container {
                 setStale(true);
             }
         };
-        const refresh = () => {
+        const renderNow = () => {
             setStale(false);
             restart(0);
         };
-        autoButton.addEventListener('click', () => {
-            auto = !auto;
-            autoButton.classList.toggle('active', auto);
-            if (auto && refreshButton.classList.contains('active')) refresh();
+        renderButton.disabled = true;
+        autoSwitch.addEventListener('change', () => {
+            auto = autoSwitch.checked;
+            renderButton.disabled = auto;
+            if (auto && renderButton.classList.contains('active')) renderNow();
         });
-        refreshButton.addEventListener('click', refresh);
+        renderButton.addEventListener('click', renderNow);
 
         sizeSelect.addEventListener('change', () => {
             syncSizeFields();
             changed();
         });
         [widthInput, heightInput].forEach((input) => input.addEventListener('change', changed));
-        portraitButton.addEventListener('click', () => {
-            portrait = !portrait;
-            portraitButton.classList.toggle('active', portrait);
+        portraitSwitch.addEventListener('change', () => {
+            portrait = portraitSwitch.checked;
             syncSizeFields();
             changed();
         });
@@ -684,13 +817,31 @@ class RenderWindow extends Container {
         };
         new ResizeObserver(checkSize).observe(view);
 
-        // popped out: the toolbar and image live in their own popup window
-        // until it closes
+        // popped out: the content lives in its own popup window. Windowed or
+        // embedded is a stored preference (`renderWindow.windowed`, windowed by
+        // default): opening the preview opens it that way, the bar's
+        // pop-out / dock button switches it, and closing the popup closes the
+        // preview
         let popup: Window | null = null;
+        let windowed = true;
+        // where the popup was last, for the next one this session
+        let popupRect: { left: number; top: number; width: number; height: number } | null = null;
+
+        const setWindowed = (value: boolean) => {
+            if (value === windowed) return;
+            windowed = value;
+            events.fire('renderWindow.windowed', value);
+        };
 
         const dock = () => {
             const win = popup;
             popup = null;
+            if (win && !win.closed) {
+                popupRect = { left: win.screenX, top: win.screenY, width: win.innerWidth, height: win.innerHeight };
+            }
+            popOutButton.hidden = false;
+            dockButton.hidden = true;
+            closeButton.hidden = false;
             this.dom.appendChild(content);
             redraw();
             this.hidden = !open;
@@ -699,22 +850,30 @@ class RenderWindow extends Container {
         };
 
         // a regular popup in every browser, not Chrome's Picture-in-Picture,
-        // which always stays on top of the editor and other apps
+        // which always stays on top of the editor and other apps. Opens where it
+        // was last, else over the docked content at its size, else centred over
+        // the editor. Returns false when the browser blocks it
         const popOut = () => {
-            // open where the docked content is, at its size
-            const rect = content.getBoundingClientRect();
-            const width = Math.round(rect.width);
-            const height = Math.round(rect.height);
-            const chrome = window.outerHeight - window.innerHeight;
+            let { left, top, width, height } = popupRect ?? { left: 0, top: 0, width: 0, height: 0 };
+            if (!popupRect) {
+                const rect = content.getBoundingClientRect();
+                const chrome = window.outerHeight - window.innerHeight;
+                width = Math.round(rect.width) || 760;
+                height = Math.round(rect.height) || 488;
+                left = rect.width ? window.screenX + rect.left : window.screenX + (window.outerWidth - width) / 2;
+                top = rect.width
+                    ? window.screenY + chrome + rect.top
+                    : window.screenY + (window.outerHeight - height) / 2;
+            }
             const features = [
                 'popup',
                 `width=${width}`,
                 `height=${height}`,
-                `left=${Math.round(window.screenX + rect.left)}`,
-                `top=${Math.round(window.screenY + chrome + rect.top)}`
+                `left=${Math.round(left)}`,
+                `top=${Math.round(top)}`
             ].join(',');
             const win = window.open('', 'supersplat-render-preview', features);
-            if (!win) return; // blocked: stay docked
+            if (!win) return false;
             const doc = win.document;
             // the editor's stylesheet, which styles the content in either window
             doc.head.replaceChildren();
@@ -729,25 +888,50 @@ class RenderWindow extends Container {
             doc.body.className = 'render-window-popup';
             doc.body.replaceChildren(content);
             popup = win;
+            popOutButton.hidden = true;
+            dockButton.hidden = false;
+            closeButton.hidden = true;
             this.hidden = true;
             redraw();
             win.addEventListener('resize', checkSize);
             win.addEventListener('pagehide', () => {
-                if (popup === win) dock();
+                if (popup !== win) return;
+                popupRect = { left: win.screenX, top: win.screenY, width: win.innerWidth, height: win.innerHeight };
+                setVisible(false);
             });
             checkSize();
+            return true;
         };
 
-        popOutButton.on('click', popOut);
+        // switching only remembers the mode once it took (a blocked popup stays docked)
+        popOutButton.addEventListener('click', () => {
+            if (popOut()) setWindowed(true);
+        });
+        dockButton.addEventListener('click', () => {
+            setWindowed(false);
+            dock();
+        });
+        events.on('renderWindow.setWindowed', (value: boolean) => {
+            setWindowed(value);
+            if (!open) return;
+            if (value && !popup) popOut();
+            else if (!value && popup) dock();
+        });
 
         // a popped-out preview closes with the editor
         window.addEventListener('pagehide', () => popup?.close());
 
         const setVisible = (visible: boolean) => {
-            if (visible === open) return;
+            if (visible === open) {
+                // already open: bring the popup to the front
+                if (visible) popup?.focus();
+                return;
+            }
             open = visible;
             if (popup) dock();
             this.hidden = !visible;
+            // windowed: the popup takes the content (docked if it is blocked)
+            if (visible && windowed) popOut();
             if (visible) {
                 // these don't all announce their starting values
                 showFov(events.invoke('camera.fov'));
@@ -765,7 +949,7 @@ class RenderWindow extends Container {
             events.fire('renderWindow.visible', visible);
         };
 
-        closeButton.on('click', () => setVisible(false));
+        closeButton.addEventListener('click', () => setVisible(false));
 
         events.function('renderWindow.visible', () => open);
         events.on('renderWindow.setVisible', setVisible);

@@ -240,6 +240,13 @@ const registerPreferences = (events: Events, config: SceneConfig, urlArgs: objec
             validate: isBool,
             group: 'overlays'
         },
+        // the render preview opens in its own window, or embedded in the editor
+        {
+            key: 'renderWindow.windowed',
+            setCommand: 'renderWindow.setWindowed',
+            getDefault: () => true,
+            validate: isBool
+        },
         {
             key: 'camera.controlMode',
             setCommand: 'camera.setControlMode',

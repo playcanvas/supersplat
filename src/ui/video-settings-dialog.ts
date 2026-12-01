@@ -153,7 +153,7 @@ class VideoSettingsDialog extends Container {
         let outputSize = { width: 1920, height: 1080 };
         const outputOption = (): ResolutionOption => ({
             v: 'output',
-            t: `${outputSize.width & ~1}×${outputSize.height & ~1} · ${i18n.t('panel.render-preview')}`
+            t: `${outputSize.width & ~1}×${outputSize.height & ~1} · ${i18n.t('menu.render.preview')}`
         });
 
         const resolutionLabel = new Label({ class: 'label' });

@@ -87,7 +87,7 @@ class ImageSettingsDialog extends Container {
                 : [
                       {
                           v: 'output',
-                          t: `${outputSize.width}×${outputSize.height} · ${i18n.t('panel.render-preview')}`
+                          t: `${outputSize.width}×${outputSize.height} · ${i18n.t('menu.render.preview')}`
                       }
                   ];
         };

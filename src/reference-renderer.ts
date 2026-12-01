@@ -275,12 +275,6 @@ fn editorLocked(j: u32) -> bool {
     return ((instanceFlags[j >> 2u] >> ((j & 3u) * 8u)) & 2u) != 0u;
 }
 
-fn inputCenter(j: u32) -> vec4<f32> {
-    let a = textureLoad(transformA, editorUv(j), 0);
-    let world = editorModel(j) * vec4f(bitcast<vec3f>(a.xyz), 1.0);
-    return vec4<f32>(world.xyz, 1.0);
-}
-
 fn inputGaussian(j: u32) -> InputGaussian {
     let uv = editorUv(j);
     let a = textureLoad(transformA, uv, 0);

@@ -224,6 +224,9 @@ fn vertexMain(input: VertexInput) -> VertexOutput {
             // plane at the centre: exact at the centre, where the splat is most
             // opaque, and interpolated exactly whatever the quad's size (its
             // corners' true k would place a large quad's centre far too near).
+            // Each splat has its own plane, so large off-centre splats that
+            // overlap can still misorder; exact per-pixel k would cost early-z,
+            // and a constant distance would misplace splats against meshes.
             // Per vertex, so early depth rejection still applies
             if (uniform.idDepthParams.x != 0.0 && uniform.clipZParams.z == 0.0) {
                 let centreLateral = ndc / uniform.idDepthParams.yz;

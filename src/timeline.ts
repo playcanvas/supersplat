@@ -43,6 +43,11 @@ const registerTimelineEvents = (events: Events) => {
         return playheadTime;
     });
 
+    // whoever poses the scene at a time (playback, video export) moves the playhead there
+    events.on('timeline.time', (time: number) => {
+        playheadTime = time;
+    });
+
     events.on('timeline.setFrame', (value: number) => {
         setFrame(value);
     });
@@ -137,7 +142,6 @@ const registerTimelineEvents = (events: Events) => {
             const end = !loop && time >= frames - 1;
             time = loop ? time % frames : Math.min(time, frames - 1);
             setFrame(Math.floor(time));
-            playheadTime = time;
             events.fire('timeline.time', time);
             if (end) {
                 setPlaying(false);
@@ -241,6 +245,7 @@ const registerTimelineEvents = (events: Events) => {
         frames = data.frames ?? 180;
         frameRate = data.frameRate ?? 30;
         frame = data.frame ?? 0;
+        playheadTime = frame;
         smoothness = data.smoothness ?? 1;
         loop = data.loop ?? true;
 

@@ -10,7 +10,7 @@ class RotateTool extends TransformTool {
         const gizmo = new RotateGizmo(scene.camera.camera, scene.gizmoLayer);
         gizmo.rotationMode = 'orbit';
 
-        super(gizmo, events, scene);
+        super(gizmo, events, scene, true);
     }
 }
 

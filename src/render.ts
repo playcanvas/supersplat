@@ -750,6 +750,145 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
         }
         return renderImpl();
     });
+
+    // the video's frames as numbered PNG files (name_0000.png, ...) written into
+    // a folder, one frame encoded and written at a time. Returns false when
+    // cancelled, declined or failed; frames already written stay on disk.
+    events.function('render.sequence', async (videoSettings: VideoSettings, directory: FileSystemDirectoryHandle) => {
+        const base = baseFilename();
+
+        // An earlier sequence of the same name in the folder would be overwritten
+        // frame by frame, and a longer one would leave its trailing frames mixed
+        // in. Ask first, then remove all of its frames.
+        const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const frameName = new RegExp(`^${escaped}_\\d{4,}\\.png$`);
+        const existing: string[] = [];
+        for await (const [name, handle] of directory.entries()) {
+            if (handle.kind === 'file' && frameName.test(name)) {
+                existing.push(name);
+            }
+        }
+        if (existing.length > 0) {
+            const result = await events.invoke('showPopup', {
+                type: 'yesno',
+                header: i18n.t('popup.render-video.replace-sequence'),
+                message: i18n.t('popup.render-video.replace-sequence-message', {
+                    number: existing.length,
+                    name: `${base}_0000.png`
+                })
+            });
+            if (result?.action !== 'yes') {
+                return false;
+            }
+            for (const name of existing) {
+                await directory.removeEntry(name);
+            }
+        }
+
+        const renderImpl = async () => {
+            events.fire('progressStart', i18n.t('panel.render.render-video'), true);
+
+            let cancelled = false;
+            const cancelController = new AbortController();
+            const cancelHandler = events.on('progressCancel', () => {
+                cancelled = true;
+                cancelController.abort();
+            });
+
+            let referenceRenderer: ReferenceRenderer | null = null;
+
+            // keep playback from swapping a sequence frame in between preparing and capturing one
+            events.invoke('sequence.suspendPlayback');
+
+            try {
+                const { startFrame, endFrame, frameRate, width, height, transparentBg, projection, levelHorizon } =
+                    videoSettings;
+
+                const animFrameRate = events.invoke('timeline.frameRate');
+                const duration = (endFrame - startFrame) / animFrameRate;
+                const frameCount = Math.floor(duration * frameRate + 1e-6) + 1;
+                const digits = Math.max(4, String(frameCount - 1).length);
+
+                // the viewport doesn't redraw as the timeline moves the camera
+                scene.lockedRenderMode = true;
+
+                referenceRenderer = createReferenceRenderer(width, height, projection === 'equirect', transparentBg);
+                for (let index = 0; index < frameCount; index++) {
+                    if (cancelled) break;
+
+                    // move to the frame: the timeline poses the camera and sequences load their frame
+                    const frameTime = index / frameRate;
+                    const center = startFrame + frameTime * animFrameRate;
+                    events.fire('timeline.time', center);
+                    await events.invoke('plysequence.setFrameAsync', Math.floor(center));
+                    scene.camera.onUpdate(0);
+                    await referenceRenderer.sync();
+
+                    // the lens's shutter spans that fraction of the frame interval, in animation frames
+                    const lens = events.invoke('camera.lens') as LensSettings;
+                    const shutterFrames = lens.motionBlur ? ((lens.shutterAngle / 360) * animFrameRate) / frameRate : 0;
+                    const { poseAt, motion } = shutterPoses(
+                        referenceRenderer,
+                        center,
+                        shutterFrames,
+                        levelHorizon ?? true
+                    );
+                    const sampling = lensSampling(lens.samples, referenceRenderer.projection, motion);
+                    let frame;
+                    try {
+                        frame = await referenceRenderer.renderFrame(poseAt, sampling, {
+                            signal: cancelController.signal
+                        });
+                    } catch (error) {
+                        // a cancelled frame is dropped, not a failure
+                        if (cancelled) break;
+                        throw error;
+                    }
+
+                    const bytes = await encodePng(frame.pixels, width, height);
+                    const name = `${base}_${String(index).padStart(digits, '0')}.png`;
+                    const file = await directory.getFileHandle(name, { create: true });
+                    const writable = await file.createWritable();
+                    try {
+                        await writable.write(bytes);
+                    } finally {
+                        await writable.close();
+                    }
+
+                    events.fire('progressUpdate', {
+                        text: i18n.t('panel.render.rendering', { ellipsis: true }),
+                        progress: (100 * (index + 1)) / frameCount
+                    });
+                }
+
+                return !cancelled;
+            } catch (error) {
+                await events.invoke('showPopup', {
+                    type: 'error',
+                    header: i18n.t('panel.render.failed'),
+                    message: `'${(error as Error).message ?? error}'`
+                });
+                return false;
+            } finally {
+                cancelHandler.off();
+
+                referenceRenderer?.destroy();
+                referenceRenderer = null;
+
+                scene.lockedRenderMode = false;
+                scene.forceRender = true; // camera likely moved, finish with normal render
+
+                events.invoke('sequence.resumePlayback');
+                events.fire('progressEnd');
+            }
+        };
+
+        // as for video: keep the tab from being throttled while it renders
+        if (navigator.locks) {
+            return navigator.locks.request('supersplat-video-render', renderImpl);
+        }
+        return renderImpl();
+    });
 };
 
 export { ImageSettings, registerRenderEvents };

@@ -1055,7 +1055,14 @@ const initFileHandler = (scene: Scene, events: Events, dropTarget: HTMLElement) 
 
                 switch (fileType) {
                     case 'ply':
-                        await writeSplatFile(splats, serializeSettings, 'ply', 'output.ply', {}, fs);
+                        await writeSplatFile(
+                            splats,
+                            serializeSettings,
+                            'ply',
+                            'output.ply',
+                            { plyInriaLayout: options.inriaPly },
+                            fs
+                        );
                         break;
                     case 'compressedPly':
                         serializeSettings.minOpacity = 1 / 255;

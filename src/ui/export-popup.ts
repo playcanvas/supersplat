@@ -223,6 +223,26 @@ class ExportPopup extends Container {
         compressRow.append(compressLabel);
         compressRow.append(compressBoolean);
 
+        // the original 3DGS (INRIA) column layout, which strict importers such as
+        // PostShot and Octane need to read a PLY as gaussians (uncompressed only)
+
+        const inriaRow = new Container({
+            class: 'row'
+        });
+
+        const inriaLabel = new Label({
+            class: 'label'
+        });
+        i18n.bindText(inriaLabel, 'popup.export.inria-layout');
+
+        const inriaBoolean = new BooleanInput({
+            class: 'boolean',
+            type: 'toggle'
+        });
+
+        inriaRow.append(inriaLabel);
+        inriaRow.append(inriaBoolean);
+
         // sog iterations
 
         const iterationsRow = new Container({
@@ -318,6 +338,7 @@ class ExportPopup extends Container {
         content.append(colorRow);
         content.append(fovRow);
         content.append(compressRow);
+        content.append(inriaRow);
         content.append(iterationsRow);
         content.append(spzVersionRow);
 
@@ -503,6 +524,7 @@ class ExportPopup extends Container {
 
         compressBoolean.on('change', () => {
             updateExtension(compressBoolean.value ? '.compressed.ply' : '.ply');
+            inriaRow.hidden = compressBoolean.value;
         });
 
         viewerTypeSelect.on('change', () => {
@@ -521,12 +543,13 @@ class ExportPopup extends Container {
                 colorRow,
                 fovRow,
                 compressRow,
+                inriaRow,
                 iterationsRow,
                 spzVersionRow
             ];
 
             const activeRows: Container[] = {
-                ply: [compressRow],
+                ply: [compressRow, inriaRow],
                 splat: [],
                 ssproj: [],
                 sog: [iterationsRow],
@@ -534,12 +557,12 @@ class ExportPopup extends Container {
                 viewer: [viewerTypeRow, animationRow, loopRow, colorRow, fovRow]
             }[exportType];
 
+            // ply: reset first, as turning compression off shows the layout row
+            compressBoolean.value = false;
+
             allRows.forEach((r) => {
                 r.hidden = activeRows.indexOf(r) === -1;
             });
-
-            // ply
-            compressBoolean.value = false;
 
             // sog
             iterationsSlider.value = 10;
@@ -613,7 +636,11 @@ class ExportPopup extends Container {
                 const filename = getFilename();
                 switch (exportType) {
                     case 'ply':
-                        return { filename, compressedPly: compressBoolean.value };
+                        return {
+                            filename,
+                            compressedPly: compressBoolean.value,
+                            inriaPly: !compressBoolean.value && inriaBoolean.value
+                        };
                     case 'sog':
                         return { filename, sogIterations: iterationsSlider.value };
                     case 'spz':

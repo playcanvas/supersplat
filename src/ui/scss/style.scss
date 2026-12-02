@@ -201,6 +201,48 @@ body {
     bottom: 176px;
 }
 
+#thirds-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+
+    .thirds-line {
+        position: absolute;
+        background: rgba(255, 255, 255, 0.35);
+        box-shadow: 0 0 1px rgba(0, 0, 0, 0.35);
+    }
+
+    .thirds-v1,
+    .thirds-v2 {
+        top: 0;
+        bottom: 0;
+        width: 1px;
+    }
+
+    .thirds-h1,
+    .thirds-h2 {
+        left: 0;
+        right: 0;
+        height: 1px;
+    }
+
+    .thirds-v1 {
+        left: 33.333%;
+    }
+
+    .thirds-v2 {
+        left: 66.667%;
+    }
+
+    .thirds-h1 {
+        top: 33.333%;
+    }
+
+    .thirds-h2 {
+        top: 66.667%;
+    }
+}
+
 #camera-info-overlay {
     position: absolute;
     left: 12px;

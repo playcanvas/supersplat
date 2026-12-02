@@ -200,6 +200,16 @@ class SettingsPanel extends Container {
         });
         const fov = settingsRow('panel.settings.fov', fovSlider);
 
+        // SliderInput rounds an assigned value to its precision and fires change;
+        // don't send that rounded echo back to the camera, or an animated fov
+        // snaps to tenths of a degree each frame
+        let showingFov = false;
+        const showFov = (value: number) => {
+            showingFov = true;
+            fovSlider.value = value;
+            showingFov = false;
+        };
+
         const tonemappingSelection = new SelectInput({
             class: 'settings-panel-row-select',
             defaultValue: 'linear'
@@ -392,7 +402,7 @@ class SettingsPanel extends Container {
             if (visible === this.hidden) {
                 if (visible) {
                     // the camera's values don't all announce their starting state
-                    fovSlider.value = events.invoke('camera.fov');
+                    showFov(events.invoke('camera.fov'));
                     tonemappingSelection.value = events.invoke('camera.tonemapping');
                 }
                 this.hidden = !visible;
@@ -424,11 +434,9 @@ class SettingsPanel extends Container {
 
         // field of view, tone mapping
 
-        events.on('camera.fov', (value: number) => {
-            fovSlider.value = value;
-        });
+        events.on('camera.fov', showFov);
         fovSlider.on('change', (value: number) => {
-            events.fire('camera.setFov', value);
+            if (!showingFov) events.fire('camera.setFov', value);
         });
 
         events.on('camera.tonemapping', (value: string) => {

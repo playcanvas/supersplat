@@ -15,6 +15,8 @@ interface ExportChoices {
 
     // ply
     compressedPly?: boolean;
+    // the original 3DGS (INRIA) column layout, for strict importers
+    inriaPly?: boolean;
 
     // sog
     sogIterations?: number;
@@ -44,6 +46,8 @@ interface SceneExportOptions {
 
     // ply
     compressedPly?: boolean;
+    // the original 3DGS (INRIA) column layout, for strict importers
+    inriaPly?: boolean;
 
     // sog
     sogIterations?: number;
@@ -139,6 +143,7 @@ const buildExportOptions = (events: Events, exportType: ExportType, choices: Exp
     switch (exportType) {
         case 'ply':
             options.compressedPly = choices.compressedPly;
+            options.inriaPly = choices.inriaPly;
             break;
         case 'sog':
             options.sogIterations = choices.sogIterations;

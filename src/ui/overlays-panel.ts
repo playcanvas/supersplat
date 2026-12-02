@@ -253,6 +253,26 @@ class OverlaysPanel extends Container {
         showCameraInfoRow.append(showCameraInfoLabel);
         showCameraInfoRow.append(showCameraInfoToggle);
 
+        // rule-of-thirds guide
+
+        const thirdsRow = new Container({
+            class: 'settings-panel-row'
+        });
+
+        const thirdsLabel = new Label({
+            class: 'settings-panel-row-label'
+        });
+        i18n.bindText(thirdsLabel, 'panel.overlays.thirds');
+
+        const thirdsToggle = new BooleanInput({
+            type: 'toggle',
+            class: 'settings-panel-row-toggle',
+            value: false
+        });
+
+        thirdsRow.append(thirdsLabel);
+        thirdsRow.append(thirdsToggle);
+
         // frame timings overlay
 
         const perfOverlayRow = new Container({
@@ -298,6 +318,7 @@ class OverlaysPanel extends Container {
         rowToggles(showBoundDimensionsRow, showBoundDimensionsToggle);
         rowToggles(showCameraPosesRow, showCameraPosesToggle);
         rowToggles(showCameraInfoRow, showCameraInfoToggle);
+        rowToggles(thirdsRow, thirdsToggle);
         rowToggles(perfOverlayRow, perfOverlayToggle);
         rowToggles(overdrawRow, overdrawToggle);
 
@@ -309,6 +330,7 @@ class OverlaysPanel extends Container {
         this.append(showBoundDimensionsRow);
         this.append(showCameraPosesRow);
         this.append(showCameraInfoRow);
+        this.append(thirdsRow);
         this.append(sectionHeader('panel.overlays.section-diagnostics'));
         this.append(perfOverlayRow);
         this.append(overdrawRow);
@@ -330,6 +352,7 @@ class OverlaysPanel extends Container {
             showBoundDimensionsToggle.value = events.invoke('camera.boundDimensions');
             showCameraPosesToggle.value = events.invoke('camera.showPoses');
             showCameraInfoToggle.value = events.invoke('camera.showInfo');
+            thirdsToggle.value = events.invoke('view.thirds');
             perfOverlayToggle.value = events.invoke('view.perfOverlay');
             overdrawToggle.value = events.invoke('view.overdraw');
         };
@@ -426,6 +449,16 @@ class OverlaysPanel extends Container {
 
         showCameraInfoToggle.on('change', () => {
             events.fire('camera.setShowInfo', showCameraInfoToggle.value);
+        });
+
+        // rule-of-thirds guide
+
+        events.on('view.thirds', (visible: boolean) => {
+            thirdsToggle.value = visible;
+        });
+
+        thirdsToggle.on('change', (value: boolean) => {
+            events.fire('view.setThirds', value);
         });
 
         // frame timings overlay

@@ -1,6 +1,9 @@
 // Checks for timeline playback.
 import assert from 'node:assert/strict';
 
+import { Vec3 } from 'playcanvas';
+
+import { registerCameraPosesEvents } from './.build/src/camera-poses.js';
 import { CommandQueue } from './.build/src/command-queue.js';
 import { createEditorTimeline } from './.build/src/editor-timeline.js';
 import { Events } from './.build/src/events.js';
@@ -97,6 +100,23 @@ const timelineChecks = {
         const result = await timeline.update({ playing: true });
         assert.equal(result.timeline.frame, 0);
         assert.equal(result.timeline.playing, true);
+    },
+
+    'camera holds the last keyframe pose when the paused cursor moves past it'() {
+        const events = setup({ frames: 10, loop: true });
+        events.function('camera.fov', () => 60);
+        let pose = null;
+        events.on('camera.setPose', (p) => {
+            pose = { position: p.position.clone(), target: p.target.clone() };
+        });
+        registerCameraPosesEvents(events);
+        const track = events.invoke('camera.animTrack');
+        track.addPose({ name: 'a', frame: 0, position: new Vec3(0, 0, 4), target: new Vec3(), fov: 60 });
+        track.addPose({ name: 'b', frame: 4, position: new Vec3(4, 0, 0), target: new Vec3(), fov: 60 });
+        for (const frame of [5, 7, 9]) {
+            events.fire('timeline.setFrame', frame);
+            assert.deepEqual([pose.position.x, pose.position.y, pose.position.z], [4, 0, 0], `frame ${frame}`);
+        }
     },
 
     async 'editor seek during looping playback keeps playing'() {

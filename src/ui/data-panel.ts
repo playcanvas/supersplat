@@ -863,7 +863,7 @@ class DataPanel extends Container {
                 // applied in this slot rather than queued behind it, so no
                 // other command can land between the GPU pass and the op
                 try {
-                    await events.invoke('select.applyMask', ctx, op, data);
+                    await events.invoke('select.applyMask', ctx, op, data, targetSplat);
                 } finally {
                     targetSplat.scene.dataProcessor.releaseMask(data);
                 }

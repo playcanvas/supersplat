@@ -259,6 +259,8 @@
     "popup.render-video.resolution": "分辨率",
     "popup.render-video.format": "格式",
     "popup.render-video.png-sequence": "PNG 序列",
+    "popup.render-video.replace-sequence": "替换现有帧？",
+    "popup.render-video.replace-sequence-message": "此文件夹中已有 {{number}} 帧名称类似 {{name}} 的序列。替换会在渲染前删除这些文件。",
     "popup.render-video.codec": "编解码器",
     "popup.render-video.frame-rate": "帧率",
     "popup.render-video.bitrate": "比特率",

@@ -259,6 +259,8 @@
     "popup.render-video.resolution": "Resolution",
     "popup.render-video.format": "Format",
     "popup.render-video.png-sequence": "PNG Sequence",
+    "popup.render-video.replace-sequence": "Replace Existing Frames?",
+    "popup.render-video.replace-sequence-message": "This folder already has {{number}} frames of a sequence named like {{name}}. Replacing them deletes those files before rendering.",
     "popup.render-video.codec": "Codec",
     "popup.render-video.frame-rate": "Frame Rate",
     "popup.render-video.bitrate": "Bitrate",

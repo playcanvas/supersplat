@@ -259,6 +259,8 @@
     "popup.render-video.resolution": "Resolución",
     "popup.render-video.format": "Formato",
     "popup.render-video.png-sequence": "Secuencia PNG",
+    "popup.render-video.replace-sequence": "¿Reemplazar los fotogramas existentes?",
+    "popup.render-video.replace-sequence-message": "Esta carpeta ya contiene {{number}} fotogramas de una secuencia con nombres como {{name}}. Al reemplazarlos, esos archivos se eliminan antes de renderizar.",
     "popup.render-video.codec": "Códec",
     "popup.render-video.frame-rate": "Velocidad de fotogramas",
     "popup.render-video.bitrate": "Tasa de bits",

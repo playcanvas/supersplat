@@ -259,6 +259,8 @@
     "popup.render-video.resolution": "해상도",
     "popup.render-video.format": "형식",
     "popup.render-video.png-sequence": "PNG 시퀀스",
+    "popup.render-video.replace-sequence": "기존 프레임을 바꾸시겠습니까?",
+    "popup.render-video.replace-sequence-message": "이 폴더에는 {{name}} 같은 이름의 시퀀스 프레임이 이미 {{number}}개 있습니다. 바꾸면 렌더링 전에 해당 파일이 삭제됩니다.",
     "popup.render-video.codec": "코덱",
     "popup.render-video.frame-rate": "프레임 속도",
     "popup.render-video.bitrate": "비트 전송률",

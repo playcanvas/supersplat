@@ -259,6 +259,8 @@
     "popup.render-video.resolution": "Résolution",
     "popup.render-video.format": "Format",
     "popup.render-video.png-sequence": "Séquence PNG",
+    "popup.render-video.replace-sequence": "Remplacer les images existantes ?",
+    "popup.render-video.replace-sequence-message": "Ce dossier contient déjà {{number}} images d'une séquence nommée comme {{name}}. Les remplacer supprime ces fichiers avant le rendu.",
     "popup.render-video.codec": "Codec",
     "popup.render-video.frame-rate": "Fréquence d'image",
     "popup.render-video.bitrate": "Débit binaire",

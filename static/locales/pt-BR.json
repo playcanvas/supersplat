@@ -259,6 +259,8 @@
     "popup.render-video.resolution": "Resolução",
     "popup.render-video.format": "Formato",
     "popup.render-video.png-sequence": "Sequência PNG",
+    "popup.render-video.replace-sequence": "Substituir os quadros existentes?",
+    "popup.render-video.replace-sequence-message": "Esta pasta já tem {{number}} quadros de uma sequência com nomes como {{name}}. Substituí-los exclui esses arquivos antes da renderização.",
     "popup.render-video.codec": "Codec",
     "popup.render-video.frame-rate": "Taxa de Quadros",
     "popup.render-video.bitrate": "Taxa de Bits",

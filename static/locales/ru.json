@@ -259,6 +259,8 @@
     "popup.render-video.resolution": "Разрешение",
     "popup.render-video.format": "Формат",
     "popup.render-video.png-sequence": "Последовательность PNG",
+    "popup.render-video.replace-sequence": "Заменить существующие кадры?",
+    "popup.render-video.replace-sequence-message": "В этой папке уже есть {{number}} кадров последовательности с именами вида {{name}}. При замене эти файлы будут удалены перед рендерингом.",
     "popup.render-video.codec": "Кодек",
     "popup.render-video.frame-rate": "Частота кадров",
     "popup.render-video.bitrate": "Битрейт",

@@ -753,8 +753,38 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
 
     // the video's frames as numbered PNG files (name_0000.png, ...) written into
     // a folder, one frame encoded and written at a time. Returns false when
-    // cancelled or failed; frames already written stay on disk.
-    events.function('render.sequence', (videoSettings: VideoSettings, directory: FileSystemDirectoryHandle) => {
+    // cancelled, declined or failed; frames already written stay on disk.
+    events.function('render.sequence', async (videoSettings: VideoSettings, directory: FileSystemDirectoryHandle) => {
+        const base = baseFilename();
+
+        // An earlier sequence of the same name in the folder would be overwritten
+        // frame by frame, and a longer one would leave its trailing frames mixed
+        // in. Ask first, then remove all of its frames.
+        const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const frameName = new RegExp(`^${escaped}_\\d{4,}\\.png$`);
+        const existing: string[] = [];
+        for await (const [name, handle] of directory.entries()) {
+            if (handle.kind === 'file' && frameName.test(name)) {
+                existing.push(name);
+            }
+        }
+        if (existing.length > 0) {
+            const result = await events.invoke('showPopup', {
+                type: 'yesno',
+                header: i18n.t('popup.render-video.replace-sequence'),
+                message: i18n.t('popup.render-video.replace-sequence-message', {
+                    number: existing.length,
+                    name: `${base}_0000.png`
+                })
+            });
+            if (result?.action !== 'yes') {
+                return false;
+            }
+            for (const name of existing) {
+                await directory.removeEntry(name);
+            }
+        }
+
         const renderImpl = async () => {
             events.fire('progressStart', i18n.t('panel.render.render-video'), true);
 
@@ -778,7 +808,6 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
                 const duration = (endFrame - startFrame) / animFrameRate;
                 const frameCount = Math.floor(duration * frameRate + 1e-6) + 1;
                 const digits = Math.max(4, String(frameCount - 1).length);
-                const base = baseFilename();
 
                 // the viewport doesn't redraw as the timeline moves the camera
                 scene.lockedRenderMode = true;

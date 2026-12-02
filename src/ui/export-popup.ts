@@ -557,12 +557,12 @@ class ExportPopup extends Container {
                 viewer: [viewerTypeRow, animationRow, loopRow, colorRow, fovRow]
             }[exportType];
 
+            // ply: reset first, as turning compression off shows the layout row
+            compressBoolean.value = false;
+
             allRows.forEach((r) => {
                 r.hidden = activeRows.indexOf(r) === -1;
             });
-
-            // ply
-            compressBoolean.value = false;
 
             // sog
             iterationsSlider.value = 10;

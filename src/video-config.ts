@@ -8,7 +8,8 @@ type VideoSettings = {
     height: number;
     bitrate: number;
     transparentBg: boolean;
-    format: 'mp4' | 'webm' | 'mov' | 'mkv';
+    // png-sequence writes numbered PNG files into a folder instead of encoding a video
+    format: 'mp4' | 'webm' | 'mov' | 'mkv' | 'png-sequence';
     codec: VideoCodecChoice;
     projection?: 'standard' | 'equirect';
     levelHorizon?: boolean;

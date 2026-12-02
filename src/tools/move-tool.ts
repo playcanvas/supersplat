@@ -9,7 +9,7 @@ class MoveTool extends TransformTool {
     constructor(events: Events, scene: Scene) {
         const gizmo = new TranslateGizmo(scene.camera.camera, scene.gizmoLayer);
 
-        super(gizmo, events, scene);
+        super(gizmo, events, scene, true);
     }
 }
 

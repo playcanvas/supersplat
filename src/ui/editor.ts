@@ -33,6 +33,7 @@ import { SettingsPanel } from './settings-panel';
 import { ShortcutsPopup } from './shortcuts-popup';
 import { Spinner } from './spinner';
 import { StatusBar } from './status-bar';
+import { ThirdsOverlay } from './thirds-overlay';
 import { TimelinePanel } from './timeline-panel';
 import { Tooltips } from './tooltips';
 import { VideoSettingsDialog } from './video-settings-dialog';
@@ -135,6 +136,7 @@ class EditorUI {
         const overdrawLegend = new OverdrawLegend(events);
 
         canvasContainer.dom.appendChild(canvas);
+        canvasContainer.append(new ThirdsOverlay(events));
         canvasContainer.append(annotationContainer);
         canvasContainer.append(cameraInfoOverlay);
         canvasContainer.append(perfOverlay);
@@ -352,7 +354,26 @@ class EditorUI {
         events.function('show.videoSettingsDialog', async () => {
             const videoSettings = await videoSettingsDialog.show();
 
-            if (videoSettings) {
+            if (videoSettings?.format === 'png-sequence') {
+                try {
+                    const directory = await window.showDirectoryPicker({
+                        id: 'SuperSplatPngSequence',
+                        mode: 'readwrite'
+                    });
+                    await events.invoke('render.sequence', videoSettings, directory);
+                } catch (error) {
+                    if (error instanceof DOMException && error.name === 'AbortError') {
+                        // user cancelled the folder picker
+                        return;
+                    }
+
+                    await events.invoke('showPopup', {
+                        type: 'error',
+                        header: i18n.t('panel.render.failed'),
+                        message: `'${error.message ?? error}'`
+                    });
+                }
+            } else if (videoSettings) {
                 try {
                     // Determine file extension and mime type based on format
                     let fileExtension: string;

@@ -173,14 +173,17 @@ class VideoSettingsDialog extends Container {
         i18n.bindText(formatLabel, 'popup.render-video.format');
         const formatSelect = new SelectInput({
             class: 'select',
-            defaultValue: 'mp4',
-            options: [
-                { v: 'mp4', t: 'MP4' },
-                { v: 'webm', t: 'WebM' },
-                { v: 'mov', t: 'MOV' },
-                { v: 'mkv', t: 'MKV' }
-            ]
+            defaultValue: 'mp4'
         });
+        // a PNG sequence is written into a folder, which needs the File System Access API
+        const canWriteSequence = !!window.showDirectoryPicker;
+        i18n.bindOptions(formatSelect, () => [
+            { v: 'mp4', t: 'MP4' },
+            { v: 'webm', t: 'WebM' },
+            { v: 'mov', t: 'MOV' },
+            { v: 'mkv', t: 'MKV' },
+            ...(canWriteSequence ? [{ v: 'png-sequence', t: i18n.t('popup.render-video.png-sequence') }] : [])
+        ]);
         const formatRow = new Container({ class: 'row' });
         formatRow.append(formatLabel);
         formatRow.append(formatSelect);
@@ -235,6 +238,12 @@ class VideoSettingsDialog extends Container {
             } else {
                 codecSelect.value = 'h264';
             }
+
+            // a PNG sequence isn't encoded, and keeps alpha
+            const sequence = format === 'png-sequence';
+            codecRow.hidden = sequence;
+            bitrateRow.hidden = sequence;
+            transparentBgRow.hidden = !sequence;
         };
 
         // framerate
@@ -326,8 +335,7 @@ class VideoSettingsDialog extends Container {
         transparentBgRow.append(transparentBgLabel);
         transparentBgRow.append(transparentBgBoolean);
 
-        // hide transparent background till we add support for webm
-        // video container
+        // only PNG sequences keep alpha, so the row shows for them alone (syncFormat)
         transparentBgRow.hidden = true;
 
         const activeResolutionOptions = () => {
@@ -554,7 +562,10 @@ class VideoSettingsDialog extends Container {
             supportByResolution = new Map();
             updateCompatibilityUI();
 
-            if (typeof VideoEncoder === 'undefined') {
+            // a PNG sequence needs no encoder, only a render target the gpu can allocate
+            const sequence = formatSelect.value === 'png-sequence';
+
+            if (!sequence && typeof VideoEncoder === 'undefined') {
                 probeState = 'unavailable';
                 updateCompatibilityUI();
                 return;
@@ -578,6 +589,9 @@ class VideoSettingsDialog extends Container {
                         const { width, height } = dimensionsFor(option.v);
                         if (Math.max(width, height) > maxTextureSize) {
                             return [option.v, false] as const;
+                        }
+                        if (sequence) {
+                            return [option.v, true] as const;
                         }
 
                         const config = buildVideoEncoderConfig(encodingSettingsFor(option.v));
@@ -686,8 +700,8 @@ class VideoSettingsDialog extends Container {
                         startFrame: frameRange[0],
                         endFrame: frameRange[1],
                         ...encodingSettings,
-                        transparentBg: transparentBgBoolean.value,
-                        format: formatSelect.value as 'mp4' | 'webm' | 'mov' | 'mkv',
+                        transparentBg: formatSelect.value === 'png-sequence' && transparentBgBoolean.value,
+                        format: formatSelect.value as VideoSettings['format'],
                         projection: (is360 ? 'equirect' : 'standard') as 'standard' | 'equirect',
                         levelHorizon: is360 && levelHorizonBoolean.value
                     };

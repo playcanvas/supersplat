@@ -90,7 +90,8 @@ const popupConfig: Record<string, CategoryConfig> = {
             { displayKey: 'Alt + Wheel', localeKey: 'popup.shortcuts.brush-size' },
             { displayKey: 'Enter', localeKey: 'popup.shortcuts.close-polygon' },
             { displayKey: 'Backspace', localeKey: 'popup.shortcuts.remove-last-polygon-point' },
-            { displayKey: 'Backspace', localeKey: 'popup.shortcuts.remove-tool-point' }
+            { displayKey: 'Backspace', localeKey: 'popup.shortcuts.remove-tool-point' },
+            { displayKey: 'Shift + Drag Gizmo', localeKey: 'popup.shortcuts.move-pivot' }
         ]
     },
     playback: {

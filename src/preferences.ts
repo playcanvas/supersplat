@@ -187,6 +187,13 @@ const registerPreferences = (events: Events, config: SceneConfig, urlArgs: objec
             group: 'preferences'
         },
         {
+            key: 'view.thirds',
+            setCommand: 'view.setThirds',
+            getDefault: () => false,
+            validate: isBool,
+            group: 'overlays'
+        },
+        {
             key: 'view.perfOverlay',
             setCommand: 'view.setPerfOverlay',
             getDefault: () => false,

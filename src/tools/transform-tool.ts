@@ -1,7 +1,7 @@
 import type { TransformGizmo } from 'playcanvas';
 import { Entity } from 'playcanvas';
 
-import { SetLocalFrameOp } from '../edit-ops';
+import { MultiOp, PlacePivotOp, SetLocalFrameOp } from '../edit-ops';
 import type { Events } from '../events';
 import type { Pivot } from '../pivot';
 import type { Scene } from '../scene';
@@ -38,6 +38,9 @@ class TransformTool {
         // the layer whose pivot this drag moves, or null when it moves the selection
         let pivotSplat: Splat | null = null;
         const pivotTransform = new Transform();
+        // the pivot as the drag started, which can differ from the one the layer's
+        // frame gives (a double-click places the pivot without changing the frame)
+        const pivotStart = new Transform();
 
         // create the transform pivot
         const pivotEntity = new Entity('gizmoPivot');
@@ -51,7 +54,9 @@ class TransformTool {
             dragging = true;
             // decided once per drag: releasing Shift mid-drag doesn't switch modes
             pivotSplat = editsPivot && shiftDown ? ((events.invoke('selection') as Splat) ?? null) : null;
-            if (!pivotSplat) {
+            if (pivotSplat) {
+                pivotStart.copy(pivot.transform);
+            } else {
                 pivot.start();
             }
         });
@@ -102,19 +107,29 @@ class TransformTool {
                 newFrame.set(-newFrame.x, -newFrame.y, -newFrame.z, -newFrame.w);
             }
 
-            if (splat.localFrameOrigin.equalsApprox(newOrigin) && oldFrame.equalsApprox(newFrame)) {
+            if (
+                splat.localFrameOrigin.equalsApprox(newOrigin) &&
+                oldFrame.equalsApprox(newFrame) &&
+                pivotStart.equals(pivot.transform)
+            ) {
                 return;
             }
 
+            // Undo runs these in reverse: restoring the frame re-places the pivot
+            // where the frame puts it, then the pivot goes back to where the drag
+            // started. Redo places the pivot, then the frame puts it in the same spot.
             events.fire(
                 'edit.add',
-                new SetLocalFrameOp({
-                    splat,
-                    oldOrigin: splat.localFrameOrigin.clone(),
-                    oldFrame: oldFrame.clone(),
-                    newOrigin,
-                    newFrame
-                })
+                new MultiOp([
+                    new PlacePivotOp({ pivot, oldt: pivotStart.clone(), newt: pivot.transform.clone() }),
+                    new SetLocalFrameOp({
+                        splat,
+                        oldOrigin: splat.localFrameOrigin.clone(),
+                        oldFrame: oldFrame.clone(),
+                        newOrigin,
+                        newFrame
+                    })
+                ])
             );
         });
 

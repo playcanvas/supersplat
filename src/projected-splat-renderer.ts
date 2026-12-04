@@ -1070,10 +1070,17 @@ class ProjectedSplatRenderer {
         // frame's projection: the unselected ones while the markers (tab) are
         // up, the selected ones too. With the markers down the selection shows
         // as its tint and outline, falling back to its markers when both are
-        // off so it never vanishes. Each overlay takes a group mask: bit 0
-        // unselected, bit 1 selected
+        // off so it never vanishes. The tint counts only at a visible strength:
+        // a zero selection colour alpha, or a drag (which zeroes the layer's
+        // selectionAlpha to show the gaussians' own colours), leaves the
+        // markers up. Each overlay takes a group mask: bit 0 unselected, bit 1
+        // selected
         const editView = events.invoke('view.editView');
-        const tintSelection = !!events.invoke('view.selectionColor') && !pending;
+        const tintStrength =
+            events.invoke('view.selectionColor') && !pending
+                ? selectedColor.a * (selectedSplat?.selectionAlpha ?? 1)
+                : 0;
+        const tintSelection = tintStrength > 0;
         const centerSize = events.invoke('view.centerSize') as number;
         const numSelected = selectedSplat?.instances.numSelected ?? 0;
         const showMarkers = !pending || forPick;
@@ -1371,14 +1378,7 @@ class ProjectedSplatRenderer {
         // per-placement selectionEnabled
         this.material.setParameter(
             'selectedColor',
-            tintSelection
-                ? [
-                      selectedColor.r,
-                      selectedColor.g,
-                      selectedColor.b,
-                      selectedColor.a * (selectedSplat?.selectionAlpha ?? 1)
-                  ]
-                : [0, 0, 0, 0]
+            tintSelection ? [selectedColor.r, selectedColor.g, selectedColor.b, tintStrength] : [0, 0, 0, 0]
         );
         // the unselected markers take the flat colour or the gaussians' own,
         // one switch per marker, and fade by the unselected colour's alpha;

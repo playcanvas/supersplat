@@ -227,8 +227,10 @@ class ModeToolbar extends Container {
             return button;
         };
 
-        // markers (tab): the editing view. Its flyout holds what the editing
-        // view shows: markers only, the selection's tint and outline
+        // markers (tab): the editing view, every gaussian's marker, selected
+        // or not; off, the selection shows as its tint and outline, or its
+        // markers when both are off. Its flyout holds markers only and the
+        // selection's tint and outline
         const markers = toggle(markersSvg, 'mode-toolbar.markers');
         tooltips.register(markers, describe('mode-toolbar.markers', 'view.toggleEditView'), 'bottom');
         const markersMenu = new MenuPanel([

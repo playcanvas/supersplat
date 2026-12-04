@@ -151,7 +151,7 @@
     "mode-toolbar.rings": "Anneaux",
     "mode-toolbar.rings.tooltip": "Un contour de l'empreinte de chaque gaussienne. Sélectionne par empreinte.",
     "mode-toolbar.markers": "Marqueurs",
-    "mode-toolbar.markers.tooltip": "Afficher les marqueurs de centre ou d'anneau des gaussiennes non sélectionnées. Désactivé, la scène s'affiche telle quelle et la sélection garde ses repères.",
+    "mode-toolbar.markers.tooltip": "Afficher les marqueurs de centre ou d'anneau de toutes les gaussiennes, sélectionnées ou non. Désactivé, la scène s'affiche telle quelle et la sélection apparaît par sa teinte et son contour, ou par ses marqueurs si les deux sont désactivés.",
     "mode-toolbar.markers-only": "Marqueurs seuls",
     "mode-toolbar.selection-tint": "Teinter la sélection",
     "mode-toolbar.selection-outline": "Contour de la sélection",

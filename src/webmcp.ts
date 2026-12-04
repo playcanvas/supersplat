@@ -685,7 +685,9 @@ const createWebMCPTools = (editor: EditorAPI): Tool[] => {
                 ['centers', 'rings'],
                 'Editing mode: centers marks and selects by centre point, rings by footprint.'
             ),
-            showMarkers: boolean('Show the markers of unselected splats (the Tab switch).'),
+            showMarkers: boolean(
+                'Show the markers of every splat, selected and unselected (the Tab switch). Off, the selection shows as its tint and outline, or as its markers when both are off.'
+            ),
             markersOnly: boolean('Hide the splat fill while the markers are shown.'),
             xray: boolean(
                 'Select through all depths. Off, picks take the visible surface and the markers show only selectable splats.'

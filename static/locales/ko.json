@@ -151,7 +151,7 @@
     "mode-toolbar.rings": "링",
     "mode-toolbar.rings.tooltip": "각 가우시안의 풋프린트 외곽선을 표시합니다. 풋프린트 기준으로 선택합니다.",
     "mode-toolbar.markers": "마커",
-    "mode-toolbar.markers.tooltip": "선택되지 않은 가우시안의 중심 또는 링 마커를 표시합니다. 끄면 장면이 그대로 렌더링되고 선택 표시는 유지됩니다.",
+    "mode-toolbar.markers.tooltip": "선택 여부와 관계없이 모든 가우시안의 중심 또는 링 마커를 표시합니다. 끄면 장면이 그대로 렌더링되고 선택은 색조와 윤곽선으로, 둘 다 꺼져 있으면 마커로 표시됩니다.",
     "mode-toolbar.markers-only": "마커만",
     "mode-toolbar.selection-tint": "선택 색조",
     "mode-toolbar.selection-outline": "선택 외곽선",

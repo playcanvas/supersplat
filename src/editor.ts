@@ -1062,7 +1062,8 @@ const registerEditorEvents = (events: Events, editHistory: EditHistory, scene: S
     // default. Selected markers always take the selection colour. Markers
     // only hides the gaussian fill while the markers are up, the selection
     // tint fills the selected gaussians with the selection colour, and the
-    // outline draws the selection's silhouette
+    // outline draws the selection's silhouette. With the markers down those
+    // two show the selection, its markers only when both are off
     const capitalize = (s: string) => `${s[0].toUpperCase()}${s.slice(1)}`;
 
     const flag = (name: string, initial: boolean) => {
@@ -1079,7 +1080,7 @@ const registerEditorEvents = (events: Events, editHistory: EditHistory, scene: S
     flag('tintCenters', true);
     flag('tintRings', false);
     flag('markersOnly', false);
-    flag('selectionColor', false);
+    flag('selectionColor', true);
     flag('outlineSelection', false);
 
     // the mode: which marker every gaussian gets, and what geometry counts

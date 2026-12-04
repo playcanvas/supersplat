@@ -151,7 +151,7 @@
     "mode-toolbar.rings": "Anillos",
     "mode-toolbar.rings.tooltip": "Un contorno de la huella de cada gaussiana. Selecciona por huella.",
     "mode-toolbar.markers": "Marcadores",
-    "mode-toolbar.markers.tooltip": "Mostrar los marcadores de centro o anillo de las gaussianas no seleccionadas. Desactivado, la escena se muestra sin adornos y la selección conserva sus indicadores.",
+    "mode-toolbar.markers.tooltip": "Mostrar los marcadores de centro o anillo de todas las gaussianas, seleccionadas o no. Desactivado, la escena se muestra sin adornos y la selección aparece con su tinte y su contorno, o con sus marcadores si ambos están desactivados.",
     "mode-toolbar.markers-only": "Solo marcadores",
     "mode-toolbar.selection-tint": "Teñir selección",
     "mode-toolbar.selection-outline": "Contornear selección",

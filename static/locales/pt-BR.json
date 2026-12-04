@@ -151,7 +151,7 @@
     "mode-toolbar.rings": "Anéis",
     "mode-toolbar.rings.tooltip": "Um contorno da pegada de cada gaussiana. Seleciona pela pegada.",
     "mode-toolbar.markers": "Marcadores",
-    "mode-toolbar.markers.tooltip": "Mostrar os marcadores de centro ou anel das gaussianas não selecionadas. Desligado, a cena é renderizada sem adornos e a seleção mantém seus indicadores.",
+    "mode-toolbar.markers.tooltip": "Mostrar os marcadores de centro ou anel de todas as gaussianas, selecionadas ou não. Desligado, a cena é renderizada sem adornos e a seleção aparece pela tinta e pelo contorno, ou pelos marcadores quando ambos estão desligados.",
     "mode-toolbar.markers-only": "Apenas marcadores",
     "mode-toolbar.selection-tint": "Tingir seleção",
     "mode-toolbar.selection-outline": "Contornar seleção",

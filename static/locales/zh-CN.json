@@ -151,7 +151,7 @@
     "mode-toolbar.rings": "圆环",
     "mode-toolbar.rings.tooltip": "勾勒每个高斯的足迹轮廓。按足迹选择。",
     "mode-toolbar.markers": "标记",
-    "mode-toolbar.markers.tooltip": "显示未选中高斯的中心或圆环标记。关闭后,场景按原样渲染,选中内容保留其标识。",
+    "mode-toolbar.markers.tooltip": "显示所有高斯(选中与未选中)的中心或圆环标记。关闭后,场景按原样渲染,选中内容以着色和轮廓显示;两者都关闭时显示其标记。",
     "mode-toolbar.markers-only": "仅标记",
     "mode-toolbar.selection-tint": "着色选中",
     "mode-toolbar.selection-outline": "勾勒选中",

@@ -151,7 +151,7 @@ const registerPreferences = (events: Events, config: SceneConfig, urlArgs: objec
         {
             key: 'view.selectionColor',
             setCommand: 'view.setSelectionColor',
-            getDefault: () => false,
+            getDefault: () => true,
             validate: isBool,
             group: 'appearance'
         },

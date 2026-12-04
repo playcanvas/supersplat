@@ -151,7 +151,7 @@
     "mode-toolbar.rings": "Ringe",
     "mode-toolbar.rings.tooltip": "Eine Umrandung der Fläche jedes Gaussians. Auswahl nach Fläche.",
     "mode-toolbar.markers": "Marker",
-    "mode-toolbar.markers.tooltip": "Die Zentrums- oder Ringmarker nicht ausgewählter Gaussians anzeigen. Aus: die Szene wird schlicht gerendert, die Auswahl behält ihre Markierung.",
+    "mode-toolbar.markers.tooltip": "Die Zentrums- oder Ringmarker aller Gaussians anzeigen, ausgewählt und nicht ausgewählt. Aus: die Szene wird schlicht gerendert, die Auswahl zeigt sich durch Tönung und Umriss oder, wenn beide aus sind, durch ihre Marker.",
     "mode-toolbar.markers-only": "Nur Marker",
     "mode-toolbar.selection-tint": "Auswahl tönen",
     "mode-toolbar.selection-outline": "Auswahl umranden",

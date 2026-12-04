@@ -151,7 +151,7 @@
     "mode-toolbar.rings": "リング",
     "mode-toolbar.rings.tooltip": "各ガウシアンのフットプリントを輪郭で表示。フットプリントで選択します。",
     "mode-toolbar.markers": "マーカー",
-    "mode-toolbar.markers.tooltip": "非選択ガウシアンの中心またはリングのマーカーを表示します。オフにするとシーンはそのまま描画され、選択の表示は維持されます。",
+    "mode-toolbar.markers.tooltip": "選択・非選択を問わず、すべてのガウシアンの中心またはリングのマーカーを表示します。オフにするとシーンはそのまま描画され、選択は着色と輪郭で表示されます。どちらもオフの場合はマーカーで表示されます。",
     "mode-toolbar.markers-only": "マーカーのみ",
     "mode-toolbar.selection-tint": "選択を着色",
     "mode-toolbar.selection-outline": "選択を輪郭表示",

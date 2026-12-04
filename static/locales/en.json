@@ -151,7 +151,7 @@
     "mode-toolbar.rings": "Rings",
     "mode-toolbar.rings.tooltip": "An outline of every gaussian's footprint. Selects by footprint.",
     "mode-toolbar.markers": "Markers",
-    "mode-toolbar.markers.tooltip": "Show the center or ring markers and the tint of unselected gaussians. Off, the scene renders plain and the selection keeps its indicators.",
+    "mode-toolbar.markers.tooltip": "Show the center or ring markers of every gaussian, selected and unselected. Off, the scene renders plain and the selection shows as its tint and outline, or as its markers when both are off.",
     "mode-toolbar.markers-only": "Markers Only",
     "mode-toolbar.selection-tint": "Tint Selection",
     "mode-toolbar.selection-outline": "Outline Selection",

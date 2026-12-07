@@ -3,6 +3,7 @@ import { BoundingBox, Color, Mat4, Quat, Vec3 } from 'playcanvas';
 
 import { registerCameraPosesEvents } from './.build/src/camera-poses.js';
 import { histogramStats, mergeBins } from './.build/src/histogram-stats.js';
+import { createOrbitKeys } from './.build/src/orbit-keys.js';
 import { registerTimelineEvents } from './.build/src/timeline.js';
 import { createWebMCPTools, registerWebMCP } from './.build/src/webmcp.js';
 import { setup } from './editor-commands.mjs';
@@ -57,6 +58,7 @@ const useTimeline = fn => use(async (state) => {
         events.fire('timeline.setPlaying', false);
     }
 });
+const xyz = v => [v.x, v.y, v.z];
 const close = (a, b) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
 const frames = async call => (await call('get_timeline')).keys.map(k => k.frame);
 
@@ -458,6 +460,63 @@ const checks = {
             assert.deepEqual([result.keys[0].position.x, result.timeline.totalKeys], [2, 1]);
             assert.equal((await api.inspect.timeline()).totalKeys, 0);
             assert.equal(history.canRedo(), true);
+        });
+    },
+
+    async 'orbit keys circle the target at the camera height and distance'() {
+        const target = new Vec3(0, 1, 0);
+        const keys = createOrbitKeys(new Vec3(3, 2, 4), target, 50, 240);
+        assert.deepEqual(keys.map(k => k.frame), [0, 20, 40, 60, 80, 100, 120, 140, 160, 180, 200, 220]);
+        assert.ok(keys.every(k => k.target.equals(target) && k.target !== target && k.fov === 50));
+        assert.ok(keys.every(k => Math.abs(Math.hypot(k.position.x, k.position.z) - 5) < 1e-6 && k.position.y === 2));
+        // starts at the camera and turns the way the viewer's auto-rotate does
+        assert.ok(close(xyz(keys[0].position), [3, 2, 4]));
+        assert.ok(close(xyz(keys[3].position), [-4, 2, 3]));
+        // a view from straight above still circles, at 0.3 of the distance
+        const above = createOrbitKeys(new Vec3(0, 10, 0), new Vec3(), 60, 240);
+        assert.ok(above.every(k => Math.abs(Math.hypot(k.position.x, k.position.z) - 3) < 1e-6));
+        // a timeline shorter than the orbit gets one key per frame
+        assert.deepEqual(createOrbitKeys(new Vec3(0, 0, 1), new Vec3(), 60, 5).map(k => k.frame), [0, 1, 2, 3, 4]);
+    },
+
+    async 'replacing keys swaps the whole track in one undo step'() {
+        await useTimeline(async ({ api, history }) => {
+            const target = new Vec3();
+            await api.timeline.setKeys([0, 50, 170].map(frame => ({ frame, position: new Vec3(frame, 0, 1), target })));
+            const before = history.history.length;
+            const orbit = createOrbitKeys(new Vec3(0, 0, 10), target, 60, 180);
+            const result = await api.timeline.setKeys(orbit, { replace: true });
+            assert.equal(history.history.length, before + 1);
+            assert.deepEqual((await api.inspect.timeline()).keys.map(k => k.frame), orbit.map(k => k.frame));
+            // the key at frame 0 was replaced, the other two removed
+            assert.equal(result.affected, 14);
+            await history.undo();
+            const restored = (await api.inspect.timeline()).keys;
+            assert.deepEqual(restored.map(k => [k.frame, k.position.x]), [[0, 0], [50, 50], [170, 170]]);
+        });
+    },
+
+    async 'reversing keys plays the path backwards in one undo step'() {
+        await useTimeline(async ({ api, history }) => {
+            const target = new Vec3();
+            const key = frame => ({ frame, position: new Vec3(frame, 0, 1), target });
+            const keys = async () => (await api.inspect.timeline()).keys.map(k => [k.frame, k.position.x]);
+            // shortening the timeline leaves the key at 300 past the end: it doesn't play, so it stays put
+            await api.timeline.update({ frames: 400, loop: true });
+            await api.timeline.setKeys([0, 20, 100, 300].map(key));
+            await api.timeline.update({ frames: 240 });
+            const before = history.history.length;
+            // looping keeps frame 0 and the wrap
+            assert.equal((await api.timeline.reverseKeys()).affected, 2);
+            assert.deepEqual(await keys(), [[0, 0], [140, 100], [220, 20], [300, 300]]);
+            assert.equal(history.history.length, before + 1);
+            await history.undo();
+            assert.deepEqual(await keys(), [[0, 0], [20, 20], [100, 100], [300, 300]]);
+            // without looping the ends swap within the keys' span
+            await api.timeline.update({ loop: false });
+            await api.timeline.deleteKeys([0]);
+            await api.timeline.reverseKeys();
+            assert.deepEqual(await keys(), [[20, 100], [100, 20], [300, 300]]);
         });
     },
 

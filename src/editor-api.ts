@@ -855,7 +855,8 @@ const createEditorAPI = (events: Events, scene: Scene, editHistory: EditHistory,
             update: timeline.update,
             setKeys: timeline.setKeys,
             moveKey: timeline.moveKey,
-            deleteKeys: timeline.deleteKeys
+            deleteKeys: timeline.deleteKeys,
+            reverseKeys: timeline.reverseKeys
         },
         files: session.files,
         on: (event: ChangeEvent, fn: (detail: ChangeDetail) => void) => {

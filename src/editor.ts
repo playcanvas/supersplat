@@ -17,10 +17,12 @@ import type { Events } from './events';
 import type { GridPlane } from './infinite-grid';
 import { defaultLens } from './lens';
 import type { LensSettings } from './lens';
+import { createOrbitKeys } from './orbit-keys';
 import type { Scene } from './scene';
 import { runSelectionGesture } from './selection-gesture';
 import { packRegion, emptyRegion, rectRegion } from './selection-rectangle';
 import type { Splat } from './splat';
+import { i18n } from './ui/localization';
 import { VIEW_MODES } from './view-mode';
 import type { ViewMode } from './view-mode';
 
@@ -489,6 +491,45 @@ const registerEditorEvents = (events: Events, editHistory: EditHistory, scene: S
             });
         }
     };
+
+    // Timeline > Create Orbit: a looping 360° orbit of the camera target as
+    // one setKeys edit, so a single undo restores the track as it was
+    events.on('track.createOrbit', async () => {
+        try {
+            // orbit from where the camera is, not wherever playback takes it next
+            if (events.invoke('timeline.playing')) events.fire('timeline.setPlaying', false);
+            const pose = events.invoke('camera.getPose');
+            const position = new Vec3(pose.position.x, pose.position.y, pose.position.z);
+            const target = new Vec3(pose.target.x, pose.target.y, pose.target.z);
+            if (position.equals(target)) return;
+
+            const existing = (events.invoke('track.keys') as number[]) ?? [];
+            if (existing.length) {
+                const result = await events.invoke('showPopup', {
+                    type: 'yesno',
+                    header: i18n.t('timeline.create-orbit'),
+                    message: i18n.t('timeline.create-orbit-replace')
+                });
+                if (result?.action !== 'yes') return;
+            }
+
+            const keys = createOrbitKeys(position, target, pose.fov, events.invoke('timeline.frames'));
+            await api.timeline.setKeys(keys, { replace: true });
+            // the first key is the current view, so starting there doesn't move the camera
+            await api.timeline.update({ loop: true, frame: 0 });
+        } catch (error) {
+            if (error instanceof EditorError && error.code === 'busy') return;
+            console.error(error);
+        }
+    });
+
+    // Timeline > Reverse Keys: play the camera path backwards, one undo step
+    events.on('track.reverseKeys', () => {
+        api.timeline.reverseKeys().catch((error) => {
+            if (error instanceof EditorError && error.code === 'busy') return;
+            console.error(error);
+        });
+    });
 
     events.on('select.all', () => withActive(() => api.selection.all()));
 

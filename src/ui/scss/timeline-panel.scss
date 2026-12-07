@@ -44,6 +44,23 @@
                     border-color: #ff990088;
                 }
             }
+
+            // a text label rather than an icon font glyph
+            > #create-orbit {
+                font-family: 'Proxima Nova Bold', 'Helvetica Neue', Arial, Helvetica, sans-serif;
+                font-size: 11px;
+                // digits sit low in their line box; lift them level with the icon glyphs
+                line-height: 22px;
+            }
+
+            > .separator {
+                flex-shrink: 0;
+                width: 2px;
+                height: 16px;
+                margin: 0px 4px;
+                border-radius: 1px;
+                background-color: $bcg-darker;
+            }
         }
 
         > .spacer {

@@ -20,6 +20,8 @@ type TimelineSettings = {
 // omitted fields come from the playhead and camera when the command runs
 type KeyInput = { frame?: number; position?: Vec3; target?: Vec3; fov?: number };
 type KeyInfo = { frame: number; position: Vec3; target: Vec3; fov: number; inRange: boolean };
+// replace: remove every other key in the same undo step, so the list becomes the whole track
+type SetKeysOptions = CommandOptions & { replace?: boolean };
 
 // the timeline panel's choices; other rates would leave its select blank
 const FRAME_RATES = [1, 6, 12, 24, 30, 60];
@@ -168,7 +170,7 @@ const createEditorTimeline = (
                 return await settle(fields.filter((f) => c[f] !== undefined && before[f] !== after[f]).length);
             });
         },
-        setKeys: async (keys: KeyInput[], options?: CommandOptions) => {
+        setKeys: async (keys: KeyInput[], options?: SetKeysOptions) => {
             const requested = keys.map((k) => ({ ...k, position: k.position?.clone(), target: k.target?.clone() }));
             if (!requested.length) invalid('Provide at least one key.');
             for (const k of requested) {
@@ -177,7 +179,7 @@ const createEditorTimeline = (
                 if (k.position?.equals(k.target)) invalid('Camera position and target must differ.');
                 if (k.fov !== undefined && !(k.fov > 0 && k.fov < 180)) invalid('fov must be between 0 and 180.');
             }
-            return await editKeys(options, (poses) => {
+            return await editKeys(options, (current) => {
                 // an omitted frame is the playhead when the command runs, like Add Key
                 const playhead = events.invoke('timeline.frame');
                 const input = requested.map((k) => ({ ...k, frame: k.frame ?? playhead }));
@@ -187,7 +189,11 @@ const createEditorTimeline = (
                 if (capture && events.invoke('timeline.playing'))
                     throw new EditorError('timeline_playing', 'Pause playback before capturing the camera pose.');
                 const pose = capture ? events.invoke('camera.getPose') : null;
-                let affected = 0;
+                // replacing drops the keys at frames the list doesn't set
+                const poses = options?.replace
+                    ? current.filter((p) => input.some((k) => k.frame === p.frame))
+                    : current;
+                let affected = current.length - poses.length;
                 for (const k of input) {
                     const value = {
                         position: k.position ?? new Vec3(pose.position.x, pose.position.y, pose.position.z),
@@ -259,9 +265,30 @@ const createEditorTimeline = (
                     extra: { deleted: targets.sort((a, b) => a - b) }
                 };
             });
-        }
+        },
+        // Plays the camera path backwards. Looping keeps the key at frame 0 and
+        // the wrap (frame f -> (frames - f) % frames); otherwise the keys swap
+        // ends within their span (f -> first + last - f). Keys beyond the end
+        // don't play, so they stay put.
+        reverseKeys: async (options?: CommandOptions) =>
+            await editKeys(options, (poses) => {
+                const frames = events.invoke('timeline.frames');
+                const loop = events.invoke('timeline.loop');
+                const inRange = poses.filter((p) => p.frame < frames).map((p) => p.frame);
+                const first = Math.min(...inRange);
+                const last = Math.max(...inRange);
+                const reverse = (frame: number) => (loop ? (frames - frame) % frames : first + last - frame);
+                const next = poses.map((p) => (p.frame < frames ? { ...p, frame: reverse(p.frame) } : p));
+                return {
+                    name: 'reverseKeys',
+                    poses: next,
+                    affected: next.filter((p, i) => p.frame !== poses[i].frame).length,
+                    report: [],
+                    extra: {}
+                };
+            })
     };
 };
 
 export { createEditorTimeline };
-export type { TimelineSettings, KeyInput, KeyInfo };
+export type { TimelineSettings, KeyInput, KeyInfo, SetKeysOptions };

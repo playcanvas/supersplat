@@ -501,19 +501,29 @@ const registerEditorEvents = (events: Events, editHistory: EditHistory, scene: S
     // released as soon as this returns. callers already running in a command
     // slot should use select.applyMask so the op is built and applied in that
     // slot rather than queued behind it
-    events.on('select.mask', (op: 'add' | 'remove' | 'set' | 'intersect', mask: Uint8Array | Uint32Array) => {
-        selectedSplats().forEach((splat) => {
-            events.fire('edit.add', new SelectOp(splat, op, mask));
-        });
-    });
+    // the mask is indexed by one splat's gaussians, so a caller that computed
+    // it for a specific splat passes it as target and the op only applies there
+    events.on(
+        'select.mask',
+        (op: 'add' | 'remove' | 'set' | 'intersect', mask: Uint8Array | Uint32Array, target?: Splat) => {
+            (target ? [target] : selectedSplats()).forEach((splat) => {
+                events.fire('edit.add', new SelectOp(splat, op, mask));
+            });
+        }
+    );
 
     // in-slot mask application: builds the SelectOp from the flags as they are
     // in the slot and applies it before resolving. the caller releases the
     // mask after this resolves
     events.function(
         'select.applyMask',
-        async (ctx: CommandContext, op: 'add' | 'remove' | 'set' | 'intersect', mask: Uint8Array | Uint32Array) => {
-            for (const splat of selectedSplats()) {
+        async (
+            ctx: CommandContext,
+            op: 'add' | 'remove' | 'set' | 'intersect',
+            mask: Uint8Array | Uint32Array,
+            target?: Splat
+        ) => {
+            for (const splat of target ? [target] : selectedSplats()) {
                 if (!splat.scene) continue;
                 await ctx.apply(new SelectOp(splat, op, mask));
             }

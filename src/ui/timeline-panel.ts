@@ -357,7 +357,15 @@ class TimelinePanel extends Container {
         const createOrbit = new Button({
             id: 'create-orbit',
             class: 'button',
-            text: ''
+            text: '\uE113'
+        });
+
+        // plays the camera path backwards
+        const reverseKeys = new Button({
+            id: 'reverse-keys',
+            class: 'button',
+            text: '\uE114',
+            enabled: false
         });
 
         const buttonControls = new Container({
@@ -369,6 +377,7 @@ class TimelinePanel extends Container {
         buttonControls.append(addKey);
         buttonControls.append(removeKey);
         buttonControls.append(createOrbit);
+        buttonControls.append(reverseKeys);
 
         // settings
 
@@ -517,6 +526,10 @@ class TimelinePanel extends Container {
             events.fire('track.createOrbit');
         });
 
+        reverseKeys.on('click', () => {
+            events.fire('track.reverseKeys');
+        });
+
         removeKey.on('click', () => {
             const frame = events.invoke('timeline.frame');
             events.fire('track.removeKey', frame);
@@ -529,13 +542,26 @@ class TimelinePanel extends Container {
             return keys.includes(frame);
         };
 
+        // reversing needs two keys that play
+        const canReverseKeys = () => {
+            const keys = (events.invoke('track.keys') as number[]) ?? [];
+            const frames = events.invoke('timeline.frames');
+            return keys.filter((k) => k < frames).length > 1;
+        };
+
         // Update key button states
         const updateKeyButtonStates = () => {
             removeKey.enabled = canDeleteKey();
+            reverseKeys.enabled = canReverseKeys();
         };
 
         // Update button states when frame changes
         events.on('timeline.frame', () => {
+            updateKeyButtonStates();
+        });
+
+        // a shorter timeline can leave keys beyond the end
+        events.on('timeline.frames', () => {
             updateKeyButtonStates();
         });
 
@@ -590,6 +616,7 @@ class TimelinePanel extends Container {
         tooltips.register(addKey, tooltip('tooltip.timeline.add-key', 'track.addKey'), 'top');
         tooltips.register(removeKey, tooltip('tooltip.timeline.remove-key', 'track.removeKey'), 'top');
         tooltips.register(createOrbit, tooltip('tooltip.timeline.create-orbit'), 'top');
+        tooltips.register(reverseKeys, tooltip('tooltip.timeline.reverse-keys'), 'top');
         tooltips.register(speed, () => i18n.t('tooltip.timeline.frame-rate'), 'top');
         tooltips.register(frames, () => i18n.t('tooltip.timeline.total-frames'), 'top');
         tooltips.register(smoothness, () => i18n.t('tooltip.timeline.smoothness'), 'top');

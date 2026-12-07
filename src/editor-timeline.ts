@@ -265,7 +265,28 @@ const createEditorTimeline = (
                     extra: { deleted: targets.sort((a, b) => a - b) }
                 };
             });
-        }
+        },
+        // Plays the camera path backwards. Looping keeps the key at frame 0 and
+        // the wrap (frame f -> (frames - f) % frames); otherwise the keys swap
+        // ends within their span (f -> first + last - f). Keys beyond the end
+        // don't play, so they stay put.
+        reverseKeys: async (options?: CommandOptions) =>
+            await editKeys(options, (poses) => {
+                const frames = events.invoke('timeline.frames');
+                const loop = events.invoke('timeline.loop');
+                const inRange = poses.filter((p) => p.frame < frames).map((p) => p.frame);
+                const first = Math.min(...inRange);
+                const last = Math.max(...inRange);
+                const reverse = (frame: number) => (loop ? (frames - frame) % frames : first + last - frame);
+                const next = poses.map((p) => (p.frame < frames ? { ...p, frame: reverse(p.frame) } : p));
+                return {
+                    name: 'reverseKeys',
+                    poses: next,
+                    affected: next.filter((p, i) => p.frame !== poses[i].frame).length,
+                    report: [],
+                    extra: {}
+                };
+            })
     };
 };
 

@@ -496,6 +496,30 @@ const checks = {
         });
     },
 
+    async 'reversing keys plays the path backwards in one undo step'() {
+        await useTimeline(async ({ api, history }) => {
+            const target = new Vec3();
+            const key = frame => ({ frame, position: new Vec3(frame, 0, 1), target });
+            const keys = async () => (await api.inspect.timeline()).keys.map(k => [k.frame, k.position.x]);
+            // shortening the timeline leaves the key at 300 past the end: it doesn't play, so it stays put
+            await api.timeline.update({ frames: 400, loop: true });
+            await api.timeline.setKeys([0, 20, 100, 300].map(key));
+            await api.timeline.update({ frames: 240 });
+            const before = history.history.length;
+            // looping keeps frame 0 and the wrap
+            assert.equal((await api.timeline.reverseKeys()).affected, 2);
+            assert.deepEqual(await keys(), [[0, 0], [140, 100], [220, 20], [300, 300]]);
+            assert.equal(history.history.length, before + 1);
+            await history.undo();
+            assert.deepEqual(await keys(), [[0, 0], [20, 20], [100, 100], [300, 300]]);
+            // without looping the ends swap within the keys' span
+            await api.timeline.update({ loop: false });
+            await api.timeline.deleteKeys([0]);
+            await api.timeline.reverseKeys();
+            assert.deepEqual(await keys(), [[20, 100], [100, 20], [300, 300]]);
+        });
+    },
+
     async 'cancelled or busy timeline commands change nothing'() {
         await quietly(() => useTimeline(async ({ api, events, queue, history, scene }) => {
             await api.timeline.update({ playing: true });

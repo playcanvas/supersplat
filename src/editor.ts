@@ -523,6 +523,14 @@ const registerEditorEvents = (events: Events, editHistory: EditHistory, scene: S
         }
     });
 
+    // Timeline > Reverse Keys: play the camera path backwards, one undo step
+    events.on('track.reverseKeys', () => {
+        api.timeline.reverseKeys().catch((error) => {
+            if (error instanceof EditorError && error.code === 'busy') return;
+            console.error(error);
+        });
+    });
+
     events.on('select.all', () => withActive(() => api.selection.all()));
 
     events.on('select.none', () => withActive(() => api.selection.none()));

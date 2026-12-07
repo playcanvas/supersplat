@@ -44,6 +44,12 @@
                     border-color: #ff990088;
                 }
             }
+
+            // svg icon rather than an icon font glyph
+            > #create-orbit > svg {
+                display: block;
+                margin: 0 auto;
+            }
         }
 
         > .spacer {

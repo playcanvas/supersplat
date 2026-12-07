@@ -4,7 +4,13 @@ import type { Events } from '../events';
 import type { ShortcutManager } from '../shortcut-manager';
 
 import { i18n } from './localization';
+import createOrbitSvg from './svg/create-orbit.svg';
 import type { Tooltips } from './tooltips';
+
+const createSvg = (svgString: string) => {
+    const decodedStr = decodeURIComponent(svgString.substring('data:image/svg+xml,'.length));
+    return new DOMParser().parseFromString(decodedStr, 'image/svg+xml').documentElement;
+};
 
 class Ticks extends Container {
     constructor(events: Events, tooltips: Tooltips, args = {}) {
@@ -356,9 +362,10 @@ class TimelinePanel extends Container {
         // writes a looping 360° orbit of the camera target
         const createOrbit = new Button({
             id: 'create-orbit',
-            class: 'button',
-            text: '\uE113'
+            class: 'button'
         });
+        // its own icon: the rotate gizmo already uses the circular arrows glyph
+        createOrbit.dom.appendChild(createSvg(createOrbitSvg));
 
         // plays the camera path backwards
         const reverseKeys = new Button({

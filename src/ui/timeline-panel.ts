@@ -4,13 +4,7 @@ import type { Events } from '../events';
 import type { ShortcutManager } from '../shortcut-manager';
 
 import { i18n } from './localization';
-import createOrbitSvg from './svg/create-orbit.svg';
 import type { Tooltips } from './tooltips';
-
-const createSvg = (svgString: string) => {
-    const decodedStr = decodeURIComponent(svgString.substring('data:image/svg+xml,'.length));
-    return new DOMParser().parseFromString(decodedStr, 'image/svg+xml').documentElement;
-};
 
 class Ticks extends Container {
     constructor(events: Events, tooltips: Tooltips, args = {}) {
@@ -362,10 +356,9 @@ class TimelinePanel extends Container {
         // writes a looping 360° orbit of the camera target
         const createOrbit = new Button({
             id: 'create-orbit',
-            class: 'button'
+            class: 'button',
+            text: '360°'
         });
-        // its own icon: the rotate gizmo already uses the circular arrows glyph
-        createOrbit.dom.appendChild(createSvg(createOrbitSvg));
 
         // plays the camera path backwards
         const reverseKeys = new Button({
@@ -378,11 +371,15 @@ class TimelinePanel extends Container {
         const buttonControls = new Container({
             id: 'button-controls'
         });
+        // playback | keys at the playhead | whole-track edits
+        const separator = () => new Element({ class: 'separator' });
         buttonControls.append(prev);
         buttonControls.append(play);
         buttonControls.append(next);
+        buttonControls.append(separator());
         buttonControls.append(addKey);
         buttonControls.append(removeKey);
+        buttonControls.append(separator());
         buttonControls.append(createOrbit);
         buttonControls.append(reverseKeys);
 

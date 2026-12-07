@@ -285,8 +285,13 @@ class CameraAnimTrack implements AnimTrack {
                     fov: result[6]
                 };
             };
+            const lastKey = times[times.length - 1];
             this.onTimelineChange = (frame: number) => {
-                spline.evaluate(frame, result);
+                // a looping spline eases back towards the first key after the last one.
+                // While the timeline is paused, hold the last key's pose instead so the
+                // camera doesn't drift when the cursor moves ahead to set up the next key.
+                const hold = loop && frame > lastKey && !this.events.invoke('timeline.playing');
+                spline.evaluate(hold ? lastKey : frame, result);
                 pose.position.set(result[0], result[1], result[2]);
                 pose.target.set(result[3], result[4], result[5]);
                 pose.fov = result[6];

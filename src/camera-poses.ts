@@ -10,6 +10,8 @@ type Pose = {
     position: Vec3;
     target: Vec3;
     fov?: number;
+    // the camera slows into this key and out of it again
+    ease?: boolean;
 };
 
 // pose as stored in documents
@@ -19,6 +21,7 @@ type PackedPose = {
     position: number[];
     target: number[];
     fov?: number;
+    ease?: boolean;
 };
 
 // the camera on the track at one frame
@@ -101,6 +104,8 @@ class CameraAnimTrack implements AnimTrack {
             this.rebuildSpline();
             this.events.fire('track.keyAdded', frame);
         } else {
+            // overwriting a key's pose keeps its easing
+            newPose.ease = this.poses[existingIndex].ease;
             this.poses[existingIndex] = newPose;
             this.rebuildSpline();
             this.events.fire('track.keyUpdated', frame);
@@ -154,11 +159,48 @@ class CameraAnimTrack implements AnimTrack {
             frame: toFrame,
             position: source.position.clone(),
             target: source.target.clone(),
-            fov: source.fov
+            fov: source.fov,
+            ease: source.ease
         });
 
         this.rebuildSpline();
         this.events.fire('track.keyAdded', toFrame);
+        return true;
+    }
+
+    moveKeys(moves: readonly (readonly [number, number])[]): boolean {
+        // the poses that change frame, found before any of them moves
+        const moved = new Map<Pose, number>();
+        for (const [fromFrame, toFrame] of moves) {
+            const pose = this.poses.find((p) => p.frame === fromFrame);
+            if (pose && fromFrame !== toFrame) moved.set(pose, toFrame);
+        }
+        if (moved.size === 0) return false;
+
+        // a pose left where it is gives way to one landing on its frame
+        const destinations = new Set(moved.values());
+        this.poses = this.poses.filter((p) => moved.has(p) || !destinations.has(p.frame));
+        moved.forEach((toFrame, pose) => {
+            pose.frame = toFrame;
+        });
+
+        this.rebuildSpline();
+        this.events.fire('track.keysMoved', moves);
+        return true;
+    }
+
+    get easedKeys(): readonly number[] {
+        return this.poses.filter((p) => p.ease).map((p) => p.frame);
+    }
+
+    setKeysEase(frames: readonly number[], ease: boolean): boolean {
+        const changed = this.poses.filter((p) => frames.includes(p.frame) && !!p.ease !== ease);
+        if (changed.length === 0) return false;
+        changed.forEach((pose) => {
+            pose.ease = ease;
+        });
+        this.rebuildSpline();
+        this.events.fire('track.keyUpdated', changed[0].frame);
         return true;
     }
 
@@ -188,7 +230,8 @@ class CameraAnimTrack implements AnimTrack {
             frame: p.frame,
             position: p.position.clone(),
             target: p.target.clone(),
-            fov: p.fov
+            fov: p.fov,
+            ease: p.ease
         }));
     }
 
@@ -198,7 +241,8 @@ class CameraAnimTrack implements AnimTrack {
             frame: p.frame,
             position: p.position.clone(),
             target: p.target.clone(),
-            fov: p.fov
+            fov: p.fov,
+            ease: p.ease
         }));
         this.rebuildSpline();
         this.events.fire('track.keysLoaded');
@@ -260,6 +304,7 @@ class CameraAnimTrack implements AnimTrack {
             .sort((a, b) => a.frame - b.frame);
 
         const times = orderedPoses.map((p) => p.frame);
+        const ease = orderedPoses.map((p) => !!p.ease);
         const points: number[] = [];
         for (let i = 0; i < orderedPoses.length; ++i) {
             const p = orderedPoses[i];
@@ -272,8 +317,8 @@ class CameraAnimTrack implements AnimTrack {
             // when not looping the spline clamps, holding the first/last pose
             // beyond the outer keys instead of wrapping the end into the start
             const spline = loop
-                ? CubicSpline.fromPointsLooping(duration, times, points, smoothness)
-                : CubicSpline.fromPoints(times, points, smoothness);
+                ? CubicSpline.fromPointsLooping(duration, times, points, smoothness, ease)
+                : CubicSpline.fromPoints(times, points, smoothness, ease);
             const result: number[] = [];
             const pose = { position: new Vec3(), target: new Vec3(), fov: 0 };
 
@@ -357,7 +402,9 @@ const registerCameraPosesEvents = (events: Events) => {
                         frame: pose.frame,
                         position: pack3(pose.position),
                         target: pack3(pose.target),
-                        fov: pose.fov
+                        fov: pose.fov,
+                        // only written when set, so other documents are unchanged
+                        ease: pose.ease || undefined
                     };
                 })
             }
@@ -379,7 +426,8 @@ const registerCameraPosesEvents = (events: Events) => {
                 frame: docPose.frame ?? index * fps,
                 position: new Vec3(docPose.position),
                 target: new Vec3(docPose.target),
-                fov: docPose.fov ?? defaultFov
+                fov: docPose.fov ?? defaultFov,
+                ease: docPose.ease
             };
         });
 

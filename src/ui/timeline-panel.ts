@@ -1,10 +1,24 @@
 import { Button, Container, Element, NumericInput, SelectInput } from '@playcanvas/pcui';
 
 import type { Events } from '../events';
+import { shiftFrames, stretchFrames } from '../key-retime';
 import type { ShortcutManager } from '../shortcut-manager';
 
 import { i18n } from './localization';
+import keyEaseSvg from './svg/key-ease.svg';
+import keyEqualizeSvg from './svg/key-equalize.svg';
+import keyNextSvg from './svg/key-next.svg';
+import keyPrevSvg from './svg/key-prev.svg';
 import type { Tooltips } from './tooltips';
+
+const createSvg = (svgString: string) => {
+    const decodedStr = decodeURIComponent(svgString.substring('data:image/svg+xml,'.length));
+    return new DOMParser().parseFromString(decodedStr, 'image/svg+xml').documentElement;
+};
+
+// the top of the strip, where the keys sit: dragging there selects keys
+// instead of scrubbing
+const KEY_LANE_HEIGHT = 18;
 
 class Ticks extends Container {
     constructor(events: Events, tooltips: Tooltips, args = {}) {
@@ -28,11 +42,23 @@ class Ticks extends Container {
         // (via the destroy event) when the timeline is rebuilt
         let keyElements: Element[] = [];
 
+        // key markers by frame, to show keys being dragged or selected
+        let keyLabels = new Map<number, HTMLElement>();
+
+        const selectedFrames = () => (events.invoke('track.selection') as number[]).slice();
+
+        // mark the selected keys (or the keys a selection drag would select)
+        const showSelection = (frames: readonly number[]) => {
+            const selected = new Set(frames);
+            keyLabels.forEach((label, frame) => label.classList.toggle('selected', selected.has(frame)));
+        };
+
         // rebuild the timeline
         const rebuild = () => {
             // clear existing labels
             keyElements.forEach((el) => el.destroy());
             keyElements = [];
+            keyLabels = new Map();
             workArea.dom.innerHTML = '';
 
             const numFrames = events.invoke('timeline.frames');
@@ -83,6 +109,7 @@ class Ticks extends Container {
 
             // keys - get from active track
             const keys = (events.invoke('track.keys') as number[]) ?? [];
+            const eased = new Set((events.invoke('track.easedKeys') as number[]) ?? []);
 
             // keys at frame >= numFrames don't play (the spline ignores them);
             // pin them just past the right end of the strip instead of hiding them
@@ -104,6 +131,9 @@ class Ticks extends Container {
                 if (outOfRange) {
                     label.classList.add('out-of-range');
                 }
+                if (eased.has(keyFrame)) {
+                    label.classList.add('eased');
+                }
                 label.style.left = `${outOfRange ? pinnedOffset(pinnedIndex) : offsetFromFrame(keyFrame)}px`;
                 label.dataset.frame = keyFrame.toString();
 
@@ -117,19 +147,55 @@ class Ticks extends Container {
                     'top'
                 );
                 keyElements.push(wrapper);
-                let dragging = false;
-                let copying = false;
+                keyLabels.set(keyFrame, label);
+
+                // a drag moves the key, or every selected key when it is one
+                // of them; shift copies the key; alt on the first or last of
+                // several selected keys stretches them about the other end
+                type Drag = {
+                    mode: 'move' | 'copy' | 'stretch';
+                    frames: number[];
+                    targets: number[];
+                    anchor: number;
+                    // where the pointer went down, and the key's place then
+                    startX: number;
+                    startLeft: number;
+                    // the pointer has travelled far enough to be a drag, not a click
+                    moved: boolean;
+                };
+                let drag: Drag | null = null;
                 let clone: HTMLElement = null;
-                let toFrame = -1;
 
                 label.addEventListener('pointerdown', (event) => {
-                    if (!dragging && event.isPrimary) {
-                        dragging = true;
-                        copying = event.shiftKey;
+                    if (!drag && event.isPrimary) {
+                        const selected = selectedFrames();
+                        const isSelected = selected.includes(keyFrame);
+                        const isEnd = keyFrame === selected[0] || keyFrame === selected[selected.length - 1];
+
+                        let mode: Drag['mode'] = 'move';
+                        if (event.shiftKey) {
+                            mode = 'copy';
+                        } else if (event.altKey && isSelected && isEnd && selected.length > 1) {
+                            mode = 'stretch';
+                        }
+                        const frames = mode !== 'copy' && isSelected ? selected : [keyFrame];
+                        const anchor = keyFrame === frames[0] ? frames[frames.length - 1] : frames[0];
+                        drag = {
+                            mode,
+                            frames,
+                            targets: frames.slice(),
+                            anchor,
+                            startX: event.clientX,
+                            startLeft: parseInt(label.style.left, 10),
+                            moved: false
+                        };
+
                         label.setPointerCapture(event.pointerId);
                         event.stopPropagation();
+                        // alt+drag would otherwise start a browser drag or text selection
+                        event.preventDefault();
 
-                        if (copying) {
+                        if (mode === 'copy') {
                             // create a visual clone to drag; original stays in place
                             clone = document.createElement('div');
                             clone.classList.add('time-label', 'key', 'dragging');
@@ -143,14 +209,28 @@ class Ticks extends Container {
                 });
 
                 label.addEventListener('pointermove', (event: PointerEvent) => {
-                    if (dragging) {
-                        toFrame = frameFromOffset(parseInt(label.style.left, 10) + event.offsetX);
-                        if (copying) {
+                    if (drag) {
+                        const travel = event.clientX - drag.startX;
+                        drag.moved ||= Math.abs(travel) > 3;
+                        if (!drag.moved) return;
+                        const toFrame = frameFromOffset(drag.startLeft + travel);
+                        if (drag.mode === 'copy') {
+                            drag.targets = [toFrame];
                             clone.style.left = `${offsetFromFrame(toFrame)}px`;
                         } else {
-                            // once dragged, the key can only land in range
-                            label.classList.remove('out-of-range');
-                            label.style.left = `${offsetFromFrame(toFrame)}px`;
+                            drag.targets =
+                                drag.mode === 'stretch'
+                                    ? stretchFrames(drag.frames, drag.anchor, keyFrame, toFrame)
+                                    : shiftFrames(drag.frames, toFrame - keyFrame, numFrames - 1);
+                            // show the keys where they would land
+                            drag.frames.forEach((frame, i) => {
+                                const target = drag.targets[i];
+                                const el = keyLabels.get(frame);
+                                // once dragged, a key shows where it will land,
+                                // pinned again if that is past the end
+                                el.classList.toggle('out-of-range', target >= numFrames);
+                                el.style.left = `${target >= numFrames ? pinnedOffset(0) : offsetFromFrame(target)}px`;
+                            });
                         }
                     } else {
                         // hint that ctrl+click overwrites the key with the current pose
@@ -158,38 +238,52 @@ class Ticks extends Container {
                     }
                 });
 
-                label.addEventListener('pointerup', (event: PointerEvent) => {
-                    if (dragging && event.isPrimary) {
-                        const fromFrame = parseInt(label.dataset.frame, 10);
-
-                        // Clean up DOM state before firing events, since event
-                        // handlers may call rebuild() which clears workArea.
-                        if (copying) {
-                            workArea.dom.removeChild(clone);
-                            clone = null;
-                            label.classList.remove('copying');
-                        } else {
-                            label.classList.remove('dragging');
-                        }
-
+                const endDrag = (event: PointerEvent, commit: boolean) => {
+                    if (!drag || !event.isPrimary) return;
+                    const { mode, frames, targets } = drag;
+                    drag = null;
+                    clone = null;
+                    if (label.hasPointerCapture(event.pointerId)) {
                         label.releasePointerCapture(event.pointerId);
+                    }
 
-                        if (event.ctrlKey && (toFrame < 0 || toFrame === fromFrame)) {
+                    // put the strip back as the track has it before firing
+                    // events: their handlers rebuild it again with the result
+                    rebuild();
+                    if (!commit) return;
+
+                    const moved = targets.some((target, i) => target !== frames[i]);
+                    if (!moved) {
+                        if (event.ctrlKey) {
                             // ctrl+click without dragging: overwrite this key
                             // with the current camera pose
-                            events.fire('track.addKey', fromFrame);
-                        } else if (fromFrame !== toFrame && toFrame >= 0) {
-                            if (copying) {
-                                events.fire('track.copyKey', fromFrame, toFrame);
-                            } else {
-                                events.fire('track.moveKey', fromFrame, toFrame);
-                            }
+                            events.fire('track.addKey', keyFrame);
+                        } else if (event.shiftKey) {
+                            // shift+click adds the key to the selection, or takes it out
+                            const selected = selectedFrames();
+                            events.fire(
+                                'track.setSelection',
+                                selected.includes(keyFrame)
+                                    ? selected.filter((frame) => frame !== keyFrame)
+                                    : [...selected, keyFrame]
+                            );
+                        } else {
+                            events.fire('track.setSelection', [keyFrame]);
                         }
-
-                        copying = false;
-                        dragging = false;
+                    } else if (mode === 'copy') {
+                        events.fire('track.copyKey', keyFrame, targets[0]);
+                    } else if (frames.length === 1) {
+                        events.fire('track.moveKey', keyFrame, targets[0]);
+                    } else {
+                        events.fire(
+                            'track.moveKeys',
+                            frames.map((frame, i) => [frame, targets[i]])
+                        );
                     }
-                });
+                };
+
+                label.addEventListener('pointerup', (event: PointerEvent) => endDrag(event, true));
+                label.addEventListener('pointercancel', (event: PointerEvent) => endDrag(event, false));
 
                 workArea.dom.appendChild(label);
             };
@@ -202,6 +296,8 @@ class Ticks extends Container {
             outOfRangeKeys.forEach((keyFrame: number, index: number) => {
                 createKey(keyFrame, index);
             });
+
+            showSelection(selectedFrames());
 
             // cursor
 
@@ -217,14 +313,22 @@ class Ticks extends Container {
             };
         };
 
-        // handle scrubbing
+        // handle scrubbing, and selecting keys: a drag that starts in the key
+        // lane draws a box that selects the keys under it (added to the
+        // selection with shift); a click there moves the playhead as anywhere
+        // else and clears the selection
 
         let scrubbing = false;
+        let selecting: { start: number; box: HTMLElement | null; keep: number[]; frames: number[] } | null = null;
 
         workArea.dom.addEventListener('pointerdown', (event: PointerEvent) => {
-            if (!scrubbing && event.isPrimary) {
+            if (scrubbing || selecting || !event.isPrimary) return;
+            workArea.dom.setPointerCapture(event.pointerId);
+            if (event.offsetY < KEY_LANE_HEIGHT && keyLabels.size > 0) {
+                const keep = event.shiftKey ? selectedFrames() : [];
+                selecting = { start: event.offsetX, box: null, keep, frames: keep };
+            } else {
                 scrubbing = true;
-                workArea.dom.setPointerCapture(event.pointerId);
                 events.fire('timeline.setFrame', frameFromOffset(event.offsetX));
             }
         });
@@ -232,15 +336,53 @@ class Ticks extends Container {
         workArea.dom.addEventListener('pointermove', (event: PointerEvent) => {
             if (scrubbing) {
                 events.fire('timeline.setFrame', frameFromOffset(event.offsetX));
+            } else if (selecting) {
+                const left = Math.min(selecting.start, event.offsetX);
+                const right = Math.max(selecting.start, event.offsetX);
+                // a few pixels of movement tell a drag from a click
+                if (!selecting.box && right - left > 3) {
+                    selecting.box = document.createElement('div');
+                    selecting.box.classList.add('key-select-box');
+                    workArea.dom.appendChild(selecting.box);
+                }
+                if (selecting.box) {
+                    selecting.box.style.left = `${left}px`;
+                    selecting.box.style.width = `${right - left}px`;
+                    const inside = [...keyLabels]
+                        .filter(([, label]) => {
+                            const x = parseInt(label.style.left, 10);
+                            return x >= left && x <= right;
+                        })
+                        .map(([frame]) => frame);
+                    selecting.frames = [...selecting.keep, ...inside];
+                    showSelection(selecting.frames);
+                }
             }
         });
 
-        workArea.dom.addEventListener('pointerup', (event: PointerEvent) => {
-            if (scrubbing && event.isPrimary) {
+        const endPointer = (event: PointerEvent, commit: boolean) => {
+            if (!event.isPrimary) return;
+            if (workArea.dom.hasPointerCapture(event.pointerId)) {
                 workArea.dom.releasePointerCapture(event.pointerId);
-                scrubbing = false;
             }
-        });
+            scrubbing = false;
+            if (selecting) {
+                const { box, frames } = selecting;
+                selecting = null;
+                box?.remove();
+                if (!commit) {
+                    showSelection(selectedFrames());
+                } else {
+                    events.fire('track.setSelection', frames);
+                    if (!box) {
+                        events.fire('timeline.setFrame', frameFromOffset(event.offsetX));
+                    }
+                }
+            }
+        };
+
+        workArea.dom.addEventListener('pointerup', (event: PointerEvent) => endPointer(event, true));
+        workArea.dom.addEventListener('pointercancel', (event: PointerEvent) => endPointer(event, false));
 
         // update the stamp cursor hint when ctrl changes while already
         // hovering a key (pointermove alone misses a stationary pointer)
@@ -300,6 +442,10 @@ class Ticks extends Container {
             rebuild();
         });
 
+        events.on('track.keysMoved', () => {
+            rebuild();
+        });
+
         events.on('track.keyUpdated', () => {
             rebuild();
         });
@@ -310,6 +456,10 @@ class Ticks extends Container {
 
         events.on('track.keysCleared', () => {
             rebuild();
+        });
+
+        events.on('track.selection', (frames: number[]) => {
+            showSelection(frames);
         });
     }
 }
@@ -324,6 +474,14 @@ class TimelinePanel extends Container {
         super(args);
 
         // play controls
+
+        const svgButton = (svg: string, enabled = true) => {
+            const button = new Button({ class: ['button', 'svg-button'], enabled });
+            button.dom.appendChild(createSvg(svg));
+            return button;
+        };
+
+        const prevKey = svgButton(keyPrevSvg);
 
         const prev = new Button({
             class: 'button',
@@ -340,6 +498,8 @@ class TimelinePanel extends Container {
             text: '\uE164'
         });
 
+        const nextKey = svgButton(keyNextSvg);
+
         // key controls
 
         const addKey = new Button({
@@ -353,14 +513,22 @@ class TimelinePanel extends Container {
             enabled: false
         });
 
+        // tools for the selected keys: space them evenly, ease them
+        const equalizeKeys = svgButton(keyEqualizeSvg, false);
+        const easeKeys = svgButton(keyEaseSvg, false);
+
         const buttonControls = new Container({
             id: 'button-controls'
         });
+        buttonControls.append(prevKey);
         buttonControls.append(prev);
         buttonControls.append(play);
         buttonControls.append(next);
+        buttonControls.append(nextKey);
         buttonControls.append(addKey);
         buttonControls.append(removeKey);
+        buttonControls.append(equalizeKeys);
+        buttonControls.append(easeKeys);
 
         // settings
 
@@ -488,6 +656,22 @@ class TimelinePanel extends Container {
             }
         });
 
+        prevKey.on('click', () => {
+            events.fire('timeline.prevKey');
+        });
+
+        nextKey.on('click', () => {
+            events.fire('timeline.nextKey');
+        });
+
+        equalizeKeys.on('click', () => {
+            events.fire('track.equalizeKeys');
+        });
+
+        easeKeys.on('click', () => {
+            events.fire('track.toggleKeysEase');
+        });
+
         play.on('click', () => {
             if (events.invoke('timeline.playing')) {
                 events.fire('timeline.setPlaying', false);
@@ -520,6 +704,18 @@ class TimelinePanel extends Container {
         // Update key button states
         const updateKeyButtonStates = () => {
             removeKey.enabled = canDeleteKey();
+
+            // spacing evenly needs keys between the first and last selected
+            equalizeKeys.enabled = (events.invoke('track.selection') as number[]).length > 2;
+
+            // easing acts on the selection, else the key under the playhead,
+            // and is lit when those keys all ease
+            const targets = events.invoke('track.easeTargets') as number[];
+            const eased = new Set(events.invoke('track.easedKeys') as number[]);
+            easeKeys.enabled = targets.length > 0;
+            easeKeys.class[targets.length > 0 && targets.every((frame) => eased.has(frame)) ? 'add' : 'remove'](
+                'active'
+            );
         };
 
         // Update button states when frame changes
@@ -552,6 +748,14 @@ class TimelinePanel extends Container {
             updateKeyButtonStates();
         });
 
+        events.on('track.keysMoved', () => {
+            updateKeyButtonStates();
+        });
+
+        events.on('track.selection', () => {
+            updateKeyButtonStates();
+        });
+
         // cancel animation playback if user interacts with camera
         events.on('camera.controller', () => {
             if (events.invoke('timeline.playing')) {
@@ -572,6 +776,10 @@ class TimelinePanel extends Container {
             return text;
         };
 
+        tooltips.register(prevKey, tooltip('tooltip.timeline.prev-key', 'timeline.prevKey'), 'top');
+        tooltips.register(nextKey, tooltip('tooltip.timeline.next-key', 'timeline.nextKey'), 'top');
+        tooltips.register(equalizeKeys, () => i18n.t('tooltip.timeline.equalize-keys'), 'top');
+        tooltips.register(easeKeys, () => i18n.t('tooltip.timeline.ease-keys'), 'top');
         tooltips.register(prev, tooltip('tooltip.timeline.prev-frame', 'timeline.prevFrame'), 'top');
         tooltips.register(play, tooltip('tooltip.timeline.play', 'timeline.togglePlay'), 'top');
         tooltips.register(next, tooltip('tooltip.timeline.next-frame', 'timeline.nextFrame'), 'top');

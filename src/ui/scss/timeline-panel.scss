@@ -43,6 +43,23 @@
                     box-shadow: none;
                     border-color: #ff990088;
                 }
+
+                // buttons drawn with an svg icon instead of the icon font
+                &.svg-button {
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+
+                    > svg {
+                        width: 16px;
+                        height: 16px;
+                        pointer-events: none;
+                    }
+
+                    &.active {
+                        color: $clr-hilight;
+                    }
+                }
             }
         }
 
@@ -137,6 +154,17 @@
                 pointer-events: none;
             }
 
+            // the box a drag across the key lane selects keys with
+            > .key-select-box {
+                position: absolute;
+                top: 2px;
+                height: 14px;
+                box-sizing: border-box;
+                border: 1px solid $clr-hilight;
+                background-color: rgba($clr-hilight, 0.2);
+                pointer-events: none;
+            }
+
             > .time-label {
                 position: absolute;
                 font-size: 12px;
@@ -171,6 +199,19 @@
                     &.out-of-range {
                         background-color: $error;
                         opacity: 0.7;
+                    }
+
+                    // keys that ease are round
+                    &.eased {
+                        clip-path: circle(50%);
+                    }
+
+                    // selected keys are white and a little larger
+                    &.selected {
+                        background-color: $clr-active;
+                        width: 10px;
+                        height: 10px;
+                        bottom: 21px;
                     }
                 }
 

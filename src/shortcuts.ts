@@ -104,6 +104,38 @@ class Shortcuts {
     constructor(events: Events) {
         const shortcuts = this.shortcuts;
 
+        const fire = (options: ShortcutOptions, down?: boolean) => {
+            if (options.event) {
+                // Only pass 'down' state for held shortcuts
+                if (options.held) {
+                    events.fire(options.event, down);
+                } else {
+                    events.fire(options.event);
+                }
+            } else {
+                options.func(down);
+            }
+        };
+
+        // Held shortcuts that are down, by the physical key that pressed them.
+        // A key's release must always reach its shortcut: matching the release
+        // like a press would drop it whenever a modifier changed or focus moved
+        // into a text field or dialog while the key was down, leaving the
+        // shortcut stuck on (a fly key that keeps flying).
+        const heldDown = new Map<string, ShortcutOptions>();
+
+        const release = (code: string) => {
+            const options = heldDown.get(code);
+            if (options) {
+                heldDown.delete(code);
+                fire(options, false);
+            }
+        };
+
+        const releaseAll = () => {
+            [...heldDown.keys()].forEach(release);
+        };
+
         const handleEvent = (e: KeyboardEvent, down: boolean, capture: boolean) => {
             // skip keys owned by the focused element (text entry, modals, control keys)
             if (targetConsumesKey(e)) return;
@@ -131,31 +163,40 @@ class Shortcuts {
                     e.preventDefault();
 
                     if (options.held) {
-                        // Skip repeated keydown events, but fire on initial down and all up events
-                        if (down && e.repeat) {
+                        // Releases are handled by key alone (see heldDown); skip
+                        // repeated keydown events too
+                        if (!down || e.repeat) {
                             return;
                         }
+                        heldDown.set(e.code, options);
                     } else {
                         // Non-held: ignore up events
                         // Also ignore repeated keydown events unless repeat is explicitly allowed
                         if (!down || (e.repeat && !options.repeat)) return;
                     }
 
-                    if (options.event) {
-                        // Only pass 'down' state for held shortcuts
-                        if (options.held) {
-                            events.fire(options.event, down);
-                        } else {
-                            events.fire(options.event);
-                        }
-                    } else {
-                        options.func(down);
-                    }
+                    fire(options, down);
 
                     break;
                 }
             }
         };
+
+        // release held shortcuts whatever the modifiers or focus are by then.
+        // macOS sends no keyup for keys released while Cmd is down, so letting
+        // go of Cmd releases them all, as does the window losing focus
+        document.addEventListener(
+            'keyup',
+            (e) => {
+                if (e.key === 'Meta') {
+                    releaseAll();
+                } else {
+                    release(e.code);
+                }
+            },
+            true
+        );
+        window.addEventListener('blur', releaseAll);
 
         // register keyboard handler
         document.addEventListener('keydown', (e) => {

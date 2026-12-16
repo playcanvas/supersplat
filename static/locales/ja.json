@@ -147,7 +147,7 @@
     "panel.render-preview.download": "PNG をダウンロード",
     "panel.render-preview.section-background": "背景",
     "panel.render-preview.background-image": "360 画像",
-    "panel.render-preview.background-image.tooltip": "ビューポート、レンダープレビュー、および画像・動画の書き出しで、スプラットの背後に描画される正距円筒図法 (360°) の画像です。ドキュメントには保存されません。",
+    "panel.render-preview.background-image.tooltip": "ビューポート、レンダープレビュー、および画像・動画の書き出しで、スプラットの背後に描画される正距円筒図法 (360°) の画像です。ドキュメントと一緒に保存されます。",
     "panel.render-preview.background-image.choose": "選択…",
     "panel.render-preview.background-image.clear": "画像を削除",
     "panel.render-preview.background-rotation": "回転",

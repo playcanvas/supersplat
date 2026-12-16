@@ -147,7 +147,7 @@
     "panel.render-preview.download": "下载 PNG",
     "panel.render-preview.section-background": "背景",
     "panel.render-preview.background-image": "360 图像",
-    "panel.render-preview.background-image.tooltip": "在视口、渲染预览以及图像和视频导出中绘制于高斯泼溅后方的等距柱状 (360°) 图像。它不会随文档保存。",
+    "panel.render-preview.background-image.tooltip": "在视口、渲染预览以及图像和视频导出中绘制于高斯泼溅后方的等距柱状 (360°) 图像。随文档保存。",
     "panel.render-preview.background-image.choose": "选择…",
     "panel.render-preview.background-image.clear": "移除图像",
     "panel.render-preview.background-rotation": "旋转",

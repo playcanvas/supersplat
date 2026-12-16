@@ -125,9 +125,11 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
     events.function('render.maxTextureSize', () => scene.graphicsDevice.maxTextureSize);
 
     // The 360 background: an equirectangular image drawn behind the splats in
-    // the viewport, the render preview and the image and video exports, turned about the vertical axis by a rotation in degrees. It lasts for
-    // the session; it is not saved with the document.
+    // the viewport, the render preview and the image and video exports, turned about the vertical axis by a rotation in degrees. The document
+    // saves the image's file and the rotation.
     let backdropImage: BackdropImage | null = null;
+    // the file the image was decoded from, as the document stores it
+    let backdropFile: File | null = null;
     let backdropRotation = 0;
 
     events.function('render.backgroundImage', () => backdropImage?.name ?? null);
@@ -137,6 +139,7 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
     events.function('render.setBackgroundImage', async (file: File | null) => {
         try {
             backdropImage = file ? await loadBackdropImage(file) : null;
+            backdropFile = file;
         } catch (error) {
             await events.invoke('showPopup', {
                 type: 'error',
@@ -155,6 +158,31 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
         backdropRotation = degrees;
         scene.backdrop.setRotation(degrees);
         events.fire('render.backgroundRotation', degrees);
+    });
+
+    // The background isn't an edit, so it counts as unsaved against what the
+    // document last saved or loaded (the rotation only matters with an image)
+    let savedBackdrop = { file: backdropFile, rotation: backdropRotation };
+    const markBackdropSaved = () => {
+        savedBackdrop = { file: backdropFile, rotation: backdropRotation };
+    };
+    events.on('doc.saved', markBackdropSaved);
+    events.function('render.backgroundDirty', () => {
+        return backdropFile !== savedBackdrop.file || (!!backdropFile && backdropRotation !== savedBackdrop.rotation);
+    });
+
+    // the document's background: the image's file and its rotation, or null
+    events.function('docSerialize.background', () => {
+        return backdropFile ? { file: backdropFile, rotation: backdropRotation } : null;
+    });
+
+    // a null file clears the background (synchronously, for a document reset)
+    events.function('docDeserialize.background', async (file: File | null, rotation = 0) => {
+        const done = events.invoke('render.setBackgroundImage', file);
+        events.fire('render.setBackgroundRotation', file ? rotation : 0);
+        markBackdropSaved();
+        await done;
+        markBackdropSaved();
     });
 
     // The backdrop of one render: null when there is no image or the output

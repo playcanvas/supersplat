@@ -102,6 +102,7 @@ const registerDocEvents = (scene: Scene, events: Events) => {
         // archive, so the zip is only safe to close once they are gone
         events.fire('scene.clear');
         events.fire('camera.reset');
+        events.invoke('docDeserialize.background', null);
         events.fire('doc.setName', null);
         documentFileHandle = null;
         documentFs?.close();
@@ -214,6 +215,19 @@ const registerDocEvents = (scene: Scene, events: Events) => {
             scene.camera.docDeserialize(document.camera);
             events.invoke('docDeserialize.view', document.view);
 
+            // the 360 background: its image file, stored as it was chosen
+            if (document.background) {
+                const { filename, name, type, rotation } = document.background;
+                const source = await zipFs.createSource(filename);
+                const data = await source.read().readAll();
+                source.close();
+                await events.invoke(
+                    'docDeserialize.background',
+                    new File([new Uint8Array(data)], name, { type }),
+                    rotation
+                );
+            }
+
             // refresh the pivot to reflect the loaded transform
             const currentSelection = events.invoke('selection');
             if (currentSelection) {
@@ -318,12 +332,26 @@ const registerDocEvents = (scene: Scene, events: Events) => {
                 }
             });
 
+            // the 360 background's image file, written as it is (already compressed)
+            const background = events.invoke('docSerialize.background') as { file: File; rotation: number } | null;
+            const backgroundFilename = background
+                ? `background${/\.[a-z0-9]{1,5}$/i.exec(background.file.name)?.[0].toLowerCase() ?? ''}`
+                : null;
+
             const document = {
                 version: 1,
                 camera: scene.camera.docSerialize(),
                 view: events.invoke('docSerialize.view'),
                 poseSets: events.invoke('docSerialize.poseSets'),
                 timeline: events.invoke('docSerialize.timeline'),
+                background: background
+                    ? {
+                          filename: backgroundFilename,
+                          name: background.file.name,
+                          type: background.file.type,
+                          rotation: background.rotation
+                      }
+                    : undefined,
                 resources: groups.map((group, i) => ({
                     filename: `resource_${i}.ply`,
                     numRows: group.rows.length
@@ -354,6 +382,12 @@ const registerDocEvents = (scene: Scene, events: Events) => {
             for (let i = 0; i < splats.length; ++i) {
                 const writer = await zipFs.createWriter(`instances_${i}.bin`);
                 await writer.write(new Uint8Array(layerInfo.get(splats[i]).records));
+                await writer.close();
+            }
+
+            if (background) {
+                const writer = await zipFs.createWriter(backgroundFilename);
+                await writer.write(new Uint8Array(await background.file.arrayBuffer()));
                 await writer.close();
             }
 

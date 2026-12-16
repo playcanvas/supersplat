@@ -147,7 +147,7 @@
     "panel.render-preview.download": "Download PNG",
     "panel.render-preview.section-background": "Background",
     "panel.render-preview.background-image": "360 Image",
-    "panel.render-preview.background-image.tooltip": "An equirectangular (360°) image drawn behind the splats in the viewport, the render preview and the image and video exports. It is not saved with the document.",
+    "panel.render-preview.background-image.tooltip": "An equirectangular (360°) image drawn behind the splats in the viewport, the render preview and the image and video exports. Saved with the document.",
     "panel.render-preview.background-image.choose": "Choose…",
     "panel.render-preview.background-image.clear": "Remove Image",
     "panel.render-preview.background-rotation": "Rotation",

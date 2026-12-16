@@ -147,7 +147,7 @@
     "panel.render-preview.download": "PNG herunterladen",
     "panel.render-preview.section-background": "Hintergrund",
     "panel.render-preview.background-image": "360°-Bild",
-    "panel.render-preview.background-image.tooltip": "Ein äquirektanguläres (360°) Bild, das im Viewport, in der Rendervorschau sowie in Bild- und Videoexporten hinter den Splats gezeichnet wird. Es wird nicht mit dem Dokument gespeichert.",
+    "panel.render-preview.background-image.tooltip": "Ein äquirektanguläres (360°) Bild, das im Viewport, in der Rendervorschau sowie in Bild- und Videoexporten hinter den Splats gezeichnet wird. Wird mit dem Dokument gespeichert.",
     "panel.render-preview.background-image.choose": "Auswählen…",
     "panel.render-preview.background-image.clear": "Bild entfernen",
     "panel.render-preview.background-rotation": "Drehung",

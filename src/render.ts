@@ -20,6 +20,8 @@ import type { LensSettings } from './lens';
 import { encodePng } from './png-writer';
 import { ReferenceRenderer } from './reference-renderer';
 import type { CameraPose, ReferenceProjection, ReferenceSampling } from './reference-renderer';
+import { compositeOverBackdrop, loadBackdropImage, renderBackdrop } from './render-backdrop';
+import type { BackdropImage } from './render-backdrop';
 import type { Scene } from './scene';
 import { injectSphericalMetadata } from './spherical-metadata';
 import type { Splat } from './splat';
@@ -122,8 +124,93 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
     // dialogs to disable resolutions the gpu cannot produce
     events.function('render.maxTextureSize', () => scene.graphicsDevice.maxTextureSize);
 
+    // The 360 background: an equirectangular image drawn behind the splats in
+    // the viewport, the render preview and the image and video exports, turned about the vertical axis by a rotation in degrees. The document
+    // saves the image's file and the rotation.
+    let backdropImage: BackdropImage | null = null;
+    // the file the image was decoded from, as the document stores it
+    let backdropFile: File | null = null;
+    let backdropRotation = 0;
+
+    events.function('render.backgroundImage', () => backdropImage?.name ?? null);
+    events.function('render.backgroundRotation', () => backdropRotation);
+
+    // set the image from a file the browser can decode, or clear it with null
+    events.function('render.setBackgroundImage', async (file: File | null) => {
+        try {
+            backdropImage = file ? await loadBackdropImage(file) : null;
+            backdropFile = file;
+        } catch (error) {
+            await events.invoke('showPopup', {
+                type: 'error',
+                header: i18n.t('panel.render-preview.background-image'),
+                message: `'${(error as Error).message ?? error}'`
+            });
+            return false;
+        }
+        scene.backdrop.setImage(backdropImage);
+        events.fire('render.backgroundImage', backdropImage?.name ?? null);
+        return true;
+    });
+
+    events.on('render.setBackgroundRotation', (degrees: number) => {
+        if (!Number.isFinite(degrees) || degrees === backdropRotation) return;
+        backdropRotation = degrees;
+        scene.backdrop.setRotation(degrees);
+        events.fire('render.backgroundRotation', degrees);
+    });
+
+    // The background isn't an edit, so it counts as unsaved against what the
+    // document last saved or loaded (the rotation only matters with an image)
+    let savedBackdrop = { file: backdropFile, rotation: backdropRotation };
+    const markBackdropSaved = () => {
+        savedBackdrop = { file: backdropFile, rotation: backdropRotation };
+    };
+    events.on('doc.saved', markBackdropSaved);
+    events.function('render.backgroundDirty', () => {
+        return backdropFile !== savedBackdrop.file || (!!backdropFile && backdropRotation !== savedBackdrop.rotation);
+    });
+
+    // the document's background: the image's file and its rotation, or null
+    events.function('docSerialize.background', () => {
+        return backdropFile ? { file: backdropFile, rotation: backdropRotation } : null;
+    });
+
+    // a null file clears the background (synchronously, for a document reset)
+    events.function('docDeserialize.background', async (file: File | null, rotation = 0) => {
+        const done = events.invoke('render.setBackgroundImage', file);
+        events.fire('render.setBackgroundRotation', file ? rotation : 0);
+        markBackdropSaved();
+        await done;
+        markBackdropSaved();
+    });
+
+    // The backdrop of one render: null when there is no image or the output
+    // keeps its transparency. `over` composites a frame's pixels over the
+    // image as `pose` sees it, into `out` (default a buffer of its own);
+    // the image's view is kept while the pose object stays the same.
+    const createBackdrop = (width: number, height: number, projection: ReferenceProjection, transparentBg: boolean) => {
+        const image = transparentBg ? null : backdropImage;
+        if (!image) return null;
+        const rotation = backdropRotation;
+        const layer = new Uint8Array(width * height * 3);
+        let own: Uint8Array | null = null;
+        let drawn: CameraPose | null = null;
+        return {
+            over: (pixels: Uint8Array, pose: CameraPose, out?: Uint8Array) => {
+                if (drawn !== pose) {
+                    renderBackdrop(image, rotation, pose, projection, width, height, layer);
+                    drawn = pose;
+                }
+                own ??= out ? null : new Uint8Array(width * height * 4);
+                return compositeOverBackdrop(pixels, layer, out ?? own);
+            }
+        };
+    };
+
     // a reference renderer framed like the export: the editor's background
-    // (alpha 0 when transparent) and its camera's projection
+    // (alpha 0 when transparent, or to composite over the 360 background)
+    // and its camera's projection
     const createReferenceRenderer = (width: number, height: number, is360: boolean, transparentBg: boolean) => {
         const bg = events.invoke('bgClr') as Color;
         const projection: ReferenceProjection = is360 ? 'equirect' : scene.camera.ortho ? 'ortho' : 'pinhole';
@@ -196,10 +283,11 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
         async (width: number, height: number, signal?: AbortSignal, onProgress?: (frame: PreviewFrame) => void) => {
             const projection: ReferenceProjection = scene.camera.ortho ? 'ortho' : 'pinhole';
             const bg = events.invoke('bgClr') as Color;
-            const key = `${width}x${height} ${projection} ${bg.r},${bg.g},${bg.b}`;
+            const backdrop = createBackdrop(width, height, projection, false);
+            const key = `${width}x${height} ${projection} ${bg.r},${bg.g},${bg.b} ${!!backdrop}`;
             if (previewRenderer?.key !== key) {
                 previewRenderer?.renderer.destroy();
-                previewRenderer = { renderer: createReferenceRenderer(width, height, false, false), key };
+                previewRenderer = { renderer: createReferenceRenderer(width, height, false, !!backdrop), key };
             }
             const { renderer } = previewRenderer;
             const lens = events.invoke('camera.lens') as LensSettings;
@@ -212,13 +300,17 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
                 lens.motionBlur ? lens.shutterAngle / 360 : 0,
                 true
             );
+            // over the 360 background, as the camera sees it mid-shutter
+            const pose = poseAt(0.5);
+            const final = (pixels: Uint8Array) => backdrop?.over(pixels, pose) ?? pixels;
             const frame = await renderer.renderFrame(poseAt, lensSampling(lens.samples, projection, motion), {
                 signal,
                 onProgress:
                     onProgress &&
-                    ((progress) => onProgress({ pixels: progress.pixels, width, height, progress: progress.progress }))
+                    ((progress) =>
+                        onProgress({ pixels: final(progress.pixels), width, height, progress: progress.progress }))
             });
-            return { pixels: frame.pixels, width, height } as PreviewFrame;
+            return { pixels: final(frame.pixels), width, height } as PreviewFrame;
         }
     );
 
@@ -324,7 +416,13 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
             // cpu-side buffer to read pixels into
             const data = new Uint8Array(width * height * 4);
 
-            const renderer = createReferenceRenderer(width, height, is360, transparentBg);
+            const backdrop = createBackdrop(
+                width,
+                height,
+                is360 ? 'equirect' : scene.camera.ortho ? 'ortho' : 'pinhole',
+                transparentBg
+            );
+            const renderer = createReferenceRenderer(width, height, is360, transparentBg || !!backdrop);
             // keep playback from swapping a sequence frame (and destroying the
             // resources the render binds) between its samples, and let a frame
             // already loading land before binding
@@ -343,6 +441,7 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
                 const sampling = lensSampling(lens.samples, renderer.projection, motion);
                 const frame = await renderer.renderFrame(poseAt, sampling);
                 data.set(frame.pixels);
+                backdrop?.over(data, poseAt(0.5), data);
             } finally {
                 renderer.destroy();
                 events.invoke('sequence.resumePlayback');
@@ -616,7 +715,13 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
 
                 // each frame: the editor's gaussians read in place, the camera
                 // sampled across the shutter for motion blur
-                referenceRenderer = createReferenceRenderer(width, height, is360, transparentBg);
+                const backdrop = createBackdrop(
+                    width,
+                    height,
+                    is360 ? 'equirect' : scene.camera.ortho ? 'ortho' : 'pinhole',
+                    transparentBg
+                );
+                referenceRenderer = createReferenceRenderer(width, height, is360, transparentBg || !!backdrop);
                 for (let frameTime = 0; frameTime <= duration; frameTime += 1.0 / frameRate) {
                     // check for cancellation
                     if (cancelled) break;
@@ -642,6 +747,7 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
                         throw error;
                     }
                     data.set(frame.pixels);
+                    backdrop?.over(data, poseAt(0.5), data);
                     await encodeFrame(frameTime);
 
                     events.fire('progressUpdate', {
@@ -812,7 +918,14 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
                 // the viewport doesn't redraw as the timeline moves the camera
                 scene.lockedRenderMode = true;
 
-                referenceRenderer = createReferenceRenderer(width, height, projection === 'equirect', transparentBg);
+                const is360 = projection === 'equirect';
+                const backdrop = createBackdrop(
+                    width,
+                    height,
+                    is360 ? 'equirect' : scene.camera.ortho ? 'ortho' : 'pinhole',
+                    transparentBg
+                );
+                referenceRenderer = createReferenceRenderer(width, height, is360, transparentBg || !!backdrop);
                 for (let index = 0; index < frameCount; index++) {
                     if (cancelled) break;
 
@@ -845,7 +958,8 @@ const registerRenderEvents = (scene: Scene, events: Events) => {
                         throw error;
                     }
 
-                    const bytes = await encodePng(frame.pixels, width, height);
+                    const pixels = backdrop?.over(frame.pixels, poseAt(0.5)) ?? frame.pixels;
+                    const bytes = await encodePng(pixels, width, height);
                     const name = `${base}_${String(index).padStart(digits, '0')}.png`;
                     const file = await directory.getFileHandle(name, { create: true });
                     const writable = await file.createWritable();

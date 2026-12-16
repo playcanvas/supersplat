@@ -121,7 +121,11 @@ const registerEditorEvents = (events: Events, editHistory: EditHistory, scene: S
     const viewSnapshot = () => JSON.stringify(events.invoke('docSerialize.view'));
 
     events.function('scene.dirty', () => {
-        return editHistory.cursor !== lastExportCursor || viewSnapshot() !== savedView;
+        return (
+            editHistory.cursor !== lastExportCursor ||
+            viewSnapshot() !== savedView ||
+            !!events.invoke('render.backgroundDirty')
+        );
     });
 
     events.on('doc.saved', () => {

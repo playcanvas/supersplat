@@ -296,6 +296,72 @@ class RenderWindow extends Container {
         );
         portraitSwitch.disabled = true;
 
+        // background: a 360 (equirectangular) image behind the splats in the
+        // preview and the image and video exports, and its turn about the
+        // vertical axis. The file input travels with the content, so the
+        // picker opens from whichever window the content is in
+        const background = section('panel.render-preview.section-background');
+        const backgroundFile = document.createElement('div');
+        backgroundFile.className = 'render-window-file';
+        const backgroundInput = input('', 'file', backgroundFile);
+        backgroundInput.accept = 'image/*';
+        backgroundInput.hidden = true;
+        const backgroundChoose = el('button', 'render-window-file-name', backgroundFile);
+        backgroundChoose.type = 'button';
+        const backgroundClear = el('button', 'render-window-file-clear', backgroundFile);
+        backgroundClear.type = 'button';
+        backgroundClear.appendChild(createSvg(closeSvg));
+        row(
+            background.rows,
+            'panel.render-preview.background-image',
+            'panel.render-preview.background-image.tooltip',
+            backgroundFile
+        );
+        const backgroundRotation = slider(0, 360, (value) => {
+            const degrees = Number.isFinite(value) ? Math.min(360, Math.max(0, value)) : 0;
+            // a typed value out of range shows as it was taken
+            backgroundRotation.setValue(degrees);
+            events.fire('render.setBackgroundRotation', degrees);
+        });
+        row(
+            background.rows,
+            'panel.render-preview.background-rotation',
+            'panel.render-preview.background-rotation.tooltip',
+            backgroundRotation.element
+        );
+        // the image's file name, as the render reports it (none to start with)
+        let backgroundName: string | null = null;
+        const showBackground = () => {
+            const name = backgroundName;
+            backgroundChoose.textContent = name ?? i18n.t('panel.render-preview.background-image.choose');
+            backgroundChoose.classList.toggle('set', !!name);
+            backgroundClear.hidden = !name;
+            backgroundClear.title = i18n.t('panel.render-preview.background-image.clear');
+        };
+        i18n.onChange(showBackground, this);
+        events.on('render.backgroundImage', (name: string | null) => {
+            backgroundName = name;
+            showBackground();
+        });
+        backgroundRotation.setValue(0);
+        events.on('render.backgroundRotation', (degrees: number) => backgroundRotation.setValue(degrees));
+        // the row is a label: keep a click from reaching the file input twice
+        backgroundChoose.addEventListener('click', (event: MouseEvent) => {
+            event.preventDefault();
+            backgroundInput.click();
+        });
+        backgroundInput.addEventListener('click', (event: MouseEvent) => event.stopPropagation());
+        backgroundInput.addEventListener('change', async () => {
+            const file = backgroundInput.files?.[0];
+            // choosing the same file again still reports a change
+            backgroundInput.value = '';
+            if (file) await events.invoke('render.setBackgroundImage', file);
+        });
+        backgroundClear.addEventListener('click', (event: MouseEvent) => {
+            event.preventDefault();
+            events.invoke('render.setBackgroundImage', null);
+        });
+
         // camera: field of view, tone mapping and anti-aliasing, which the
         // viewport shows too (and the Preferences panel duplicates)
         const camera = section('panel.settings.section-camera');
@@ -975,7 +1041,14 @@ class RenderWindow extends Container {
         events.on('renderWindow.setVisible', setVisible);
         events.on('renderWindow.toggleVisible', () => setVisible(!open));
         // the background colour reaches the render but not the viewport's change tracking
-        ['scene.viewChanged', 'camera.lens', 'camera.tonemapping', 'bgClr'].forEach((name) => events.on(name, changed));
+        [
+            'scene.viewChanged',
+            'camera.lens',
+            'camera.tonemapping',
+            'bgClr',
+            'render.backgroundImage',
+            'render.backgroundRotation'
+        ].forEach((name) => events.on(name, changed));
 
         // resize from the corner handle (the CSS resize grip doesn't show in
         // every browser), kept inside the canvas container

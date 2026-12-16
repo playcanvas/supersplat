@@ -388,9 +388,66 @@ body.render-window-popup {
             & > .render-window-select,
             & > .render-window-number,
             & > .render-window-size,
+            & > .render-window-file,
             & > .render-window-slider {
                 flex: 0 0 124px;
                 width: 124px;
+            }
+
+            // the 360 background: the file's name (click to choose) and a clear button
+            & > .render-window-file {
+                display: flex;
+                align-items: center;
+                gap: 4px;
+
+                & > button {
+                    box-sizing: border-box;
+                    height: 24px;
+                    margin: 0;
+                    border: 1px solid $bcg-darker;
+                    border-radius: 2px;
+                    background-color: $bcg-dark;
+                    color: $text-secondary;
+                    font: inherit;
+                    font-size: 12px;
+                    cursor: pointer;
+                    outline: none;
+
+                    &:hover {
+                        color: $text-primary;
+                    }
+                }
+
+                & > .render-window-file-name {
+                    flex: 1 1 0;
+                    min-width: 0;
+                    padding: 0 6px;
+                    overflow: hidden;
+                    white-space: nowrap;
+                    text-overflow: ellipsis;
+                    text-align: left;
+
+                    &:not(.set) {
+                        text-align: center;
+                    }
+                }
+
+                & > .render-window-file-clear {
+                    flex: 0 0 24px;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    padding: 0;
+
+                    &[hidden] {
+                        display: none;
+                    }
+
+                    & > svg {
+                        width: 12px;
+                        height: 12px;
+                    }
+                }
             }
 
             & > .render-window-size {

@@ -28,6 +28,7 @@ import { SceneConfig } from './scene-config';
 import { SceneState } from './scene-state';
 import type { Splat } from './splat';
 import { Underlay } from './underlay';
+import { ViewportBackdrop } from './viewport-backdrop';
 
 // sort meshInstances by the aabb corner furthest from the camera
 const corner = new Vec3();
@@ -209,6 +210,7 @@ class Scene {
     assetLoader: AssetLoader;
     camera: Camera;
     cameraPoseGizmos: CameraPoseGizmos;
+    backdrop: ViewportBackdrop;
     grid: Grid;
     outline: Outline;
     underlay: Underlay;
@@ -432,6 +434,9 @@ class Scene {
 
         this.cameraPoseGizmos = new CameraPoseGizmos();
         this.add(this.cameraPoseGizmos);
+
+        // under the grid, so created before it
+        this.backdrop = new ViewportBackdrop(this);
 
         this.grid = new Grid();
         this.add(this.grid);

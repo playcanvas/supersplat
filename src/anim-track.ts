@@ -33,6 +33,22 @@ interface AnimTrack {
     copyKey(fromFrame: number, toFrame: number): boolean;
 
     /**
+     * Move several keyframes at once, each from its frame to another. Keys that
+     * aren't moved and sit on a destination frame are replaced.
+     * @returns true if the track was modified, false if the operation was a no-op.
+     */
+    moveKeys(moves: readonly (readonly [number, number])[]): boolean;
+
+    /** Frames of the keyframes that ease: the motion slows into and out of them */
+    readonly easedKeys: readonly number[];
+
+    /**
+     * Set whether the keyframes at the given frames ease.
+     * @returns true if the track was modified, false if the operation was a no-op.
+     */
+    setKeysEase(frames: readonly number[], ease: boolean): boolean;
+
+    /**
      * Clear all keyframes.
      */
     clear(): void;

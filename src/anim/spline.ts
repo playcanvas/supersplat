@@ -64,7 +64,8 @@ class CubicSpline {
     // times: time values for each control point
     // points: control point values to be interpolated (n dimensional)
     // smoothness: 0 = linear, 1 = smooth
-    static calcKnots(times: number[], points: number[], smoothness: number) {
+    // ease: per control point, true to arrive at and leave the point at rest
+    static calcKnots(times: number[], points: number[], smoothness: number, ease?: boolean[]) {
         const n = times.length;
         const dim = points.length / n;
         const knots = new Array<number>(n * dim * 3);
@@ -89,21 +90,24 @@ class CubicSpline {
                 const inScale = i > 0 ? times[i] - times[i - 1] : times[1] - times[0];
                 const outScale = i < n - 1 ? times[i + 1] - times[i] : times[i] - times[i - 1];
 
-                knots[idx * 3] = tangent * inScale * smoothness;
+                // an eased point has no velocity: the motion slows into it and out again
+                const scale = ease?.[i] ? 0 : smoothness;
+
+                knots[idx * 3] = tangent * inScale * scale;
                 knots[idx * 3 + 1] = p;
-                knots[idx * 3 + 2] = tangent * outScale * smoothness;
+                knots[idx * 3 + 2] = tangent * outScale * scale;
             }
         }
 
         return knots;
     }
 
-    static fromPoints(times: number[], points: number[], smoothness = 1) {
-        return new CubicSpline(times, CubicSpline.calcKnots(times, points, smoothness));
+    static fromPoints(times: number[], points: number[], smoothness = 1, ease?: boolean[]) {
+        return new CubicSpline(times, CubicSpline.calcKnots(times, points, smoothness, ease));
     }
 
     // create a looping spline by duplicating animation points at the end and beginning
-    static fromPointsLooping(length: number, times: number[], points: number[], smoothness = 1) {
+    static fromPointsLooping(length: number, times: number[], points: number[], smoothness = 1, ease?: boolean[]) {
         if (times.length < 2) {
             return CubicSpline.fromPoints(times, points);
         }
@@ -120,7 +124,10 @@ class CubicSpline {
         newTimes.splice(0, 0, times[times.length - 2] - length, times[times.length - 1] - length);
         newPoints.splice(0, 0, ...points.slice(points.length - dim * 2));
 
-        return CubicSpline.fromPoints(newTimes, newPoints, smoothness);
+        // the wrapped copies ease as the points they repeat
+        const newEase = ease && [...ease.slice(-2), ...ease, ...ease.slice(0, 2)];
+
+        return CubicSpline.fromPoints(newTimes, newPoints, smoothness, newEase);
     }
 }
 

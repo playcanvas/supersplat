@@ -27,16 +27,6 @@ const kSqrt15_16 = Math.sqrt(15.0 / 16.0);
 const kSqrt01_18 = Math.sqrt(1.0 / 18.0);
 const kSqrt01_60 = Math.sqrt(1.0 / 60.0);
 
-const dp = (n: number, start: number, a: number[] | Float32Array, b: number[] | Float32Array) => {
-    let sum = 0;
-    for (let i = 0; i < n; i++) {
-        sum += a[start + i] * b[i];
-    }
-    return sum;
-};
-
-const coeffsIn = new Float32Array(24);
-
 // ---- band 4 (ported from splat-transform's sh-utils) ----------------------
 //
 // sh-lib stops at band 3, so band 4 is computed by projection: the rotated
@@ -117,7 +107,7 @@ const getBand4 = () => {
     return band4;
 };
 
-// The 9x9 band-4 SH rotation matrix for a column-major rotation, as rows.
+// The 9x9 band-4 SH rotation matrix for a column-major rotation, flat row-major.
 const band4Matrix = (rot: Float32Array | number[]) => {
     const { dirs, pinv } = getBand4();
     const n = BAND4_DIRS;
@@ -135,17 +125,15 @@ const band4Matrix = (rot: Float32Array | number[]) => {
             k * 9
         );
     }
-    const rows: number[][] = [];
+    const flat = new Float64Array(81);
     for (let i = 0; i < 9; i++) {
-        const row: number[] = [];
         for (let j = 0; j < 9; j++) {
             let sum = 0;
             for (let k = 0; k < n; k++) sum += pinv[i * n + k] * B[k * 9 + j];
-            row.push(sum);
+            flat[i * 9 + j] = sum;
         }
-        rows.push(row);
     }
-    return rows;
+    return flat;
 };
 
 // Rotate spherical harmonics up to band 4: bands 1-3 based on
@@ -356,52 +344,243 @@ class SHRotation {
             ]
         ];
 
-        // rotate spherical harmonic coefficients, up to band 3
-        const sh4 = band4Matrix(rot);
+        // flatten rotation matrices into typed arrays and scalar locals for band 1
+        const m100 = sh1[0][0],
+            m101 = sh1[0][1],
+            m102 = sh1[0][2];
+        const m110 = sh1[1][0],
+            m111 = sh1[1][1],
+            m112 = sh1[1][2];
+        const m120 = sh1[2][0],
+            m121 = sh1[2][1],
+            m122 = sh1[2][2];
+        const f2 = new Float64Array(25);
+        for (let r = 0; r < 5; r++) {
+            const row = sh2[r];
+            const o = r * 5;
+            f2[o] = row[0];
+            f2[o + 1] = row[1];
+            f2[o + 2] = row[2];
+            f2[o + 3] = row[3];
+            f2[o + 4] = row[4];
+        }
+        const f3 = new Float64Array(49);
+        for (let r = 0; r < 7; r++) {
+            const row = sh3[r];
+            const o = r * 7;
+            f3[o] = row[0];
+            f3[o + 1] = row[1];
+            f3[o + 2] = row[2];
+            f3[o + 3] = row[3];
+            f3[o + 4] = row[4];
+            f3[o + 5] = row[5];
+            f3[o + 6] = row[6];
+        }
+        const f4 = band4Matrix(rot);
 
         this.apply = (result: Float32Array | number[], src?: Float32Array | number[]) => {
-            if (!src || src === result) {
-                coeffsIn.set(result);
-                src = coeffsIn;
-            }
+            const len = result.length;
 
             // band 1
-            if (result.length < 3) {
+            if (len < 3) {
                 return;
             }
-            result[0] = dp(3, 0, src, sh1[0]);
-            result[1] = dp(3, 0, src, sh1[1]);
-            result[2] = dp(3, 0, src, sh1[2]);
+            const s = !src || src === result ? result : src;
+            const s0 = s[0],
+                s1 = s[1],
+                s2 = s[2];
+            result[0] = 0 + s0 * m100 + s1 * m101 + s2 * m102;
+            result[1] = 0 + s0 * m110 + s1 * m111 + s2 * m112;
+            result[2] = 0 + s0 * m120 + s1 * m121 + s2 * m122;
 
             // band 2
-            if (result.length < 8) {
+            if (len < 8) {
                 return;
             }
-            result[3] = dp(5, 3, src, sh2[0]);
-            result[4] = dp(5, 3, src, sh2[1]);
-            result[5] = dp(5, 3, src, sh2[2]);
-            result[6] = dp(5, 3, src, sh2[3]);
-            result[7] = dp(5, 3, src, sh2[4]);
+            const s3 = s[3],
+                s4 = s[4],
+                s5 = s[5],
+                s6 = s[6],
+                s7 = s[7];
+            result[3] = 0 + s3 * f2[0] + s4 * f2[1] + s5 * f2[2] + s6 * f2[3] + s7 * f2[4];
+            result[4] = 0 + s3 * f2[5] + s4 * f2[6] + s5 * f2[7] + s6 * f2[8] + s7 * f2[9];
+            result[5] = 0 + s3 * f2[10] + s4 * f2[11] + s5 * f2[12] + s6 * f2[13] + s7 * f2[14];
+            result[6] = 0 + s3 * f2[15] + s4 * f2[16] + s5 * f2[17] + s6 * f2[18] + s7 * f2[19];
+            result[7] = 0 + s3 * f2[20] + s4 * f2[21] + s5 * f2[22] + s6 * f2[23] + s7 * f2[24];
 
             // band 3
-            if (result.length < 15) {
+            if (len < 15) {
                 return;
             }
-            result[8] = dp(7, 8, src, sh3[0]);
-            result[9] = dp(7, 8, src, sh3[1]);
-            result[10] = dp(7, 8, src, sh3[2]);
-            result[11] = dp(7, 8, src, sh3[3]);
-            result[12] = dp(7, 8, src, sh3[4]);
-            result[13] = dp(7, 8, src, sh3[5]);
-            result[14] = dp(7, 8, src, sh3[6]);
+            const s8 = s[8],
+                s9 = s[9],
+                s10 = s[10],
+                s11 = s[11],
+                s12 = s[12],
+                s13 = s[13],
+                s14 = s[14];
+            result[8] =
+                0 + s8 * f3[0] + s9 * f3[1] + s10 * f3[2] + s11 * f3[3] + s12 * f3[4] + s13 * f3[5] + s14 * f3[6];
+            result[9] =
+                0 + s8 * f3[7] + s9 * f3[8] + s10 * f3[9] + s11 * f3[10] + s12 * f3[11] + s13 * f3[12] + s14 * f3[13];
+            result[10] =
+                0 +
+                s8 * f3[14] +
+                s9 * f3[15] +
+                s10 * f3[16] +
+                s11 * f3[17] +
+                s12 * f3[18] +
+                s13 * f3[19] +
+                s14 * f3[20];
+            result[11] =
+                0 +
+                s8 * f3[21] +
+                s9 * f3[22] +
+                s10 * f3[23] +
+                s11 * f3[24] +
+                s12 * f3[25] +
+                s13 * f3[26] +
+                s14 * f3[27];
+            result[12] =
+                0 +
+                s8 * f3[28] +
+                s9 * f3[29] +
+                s10 * f3[30] +
+                s11 * f3[31] +
+                s12 * f3[32] +
+                s13 * f3[33] +
+                s14 * f3[34];
+            result[13] =
+                0 +
+                s8 * f3[35] +
+                s9 * f3[36] +
+                s10 * f3[37] +
+                s11 * f3[38] +
+                s12 * f3[39] +
+                s13 * f3[40] +
+                s14 * f3[41];
+            result[14] =
+                0 +
+                s8 * f3[42] +
+                s9 * f3[43] +
+                s10 * f3[44] +
+                s11 * f3[45] +
+                s12 * f3[46] +
+                s13 * f3[47] +
+                s14 * f3[48];
 
             // band 4
-            if (result.length < 24) {
+            if (len < 24) {
                 return;
             }
-            for (let i = 0; i < 9; i++) {
-                result[15 + i] = dp(9, 15, src, sh4[i]);
-            }
+            const s15 = s[15],
+                s16 = s[16],
+                s17 = s[17],
+                s18 = s[18],
+                s19 = s[19],
+                s20 = s[20],
+                s21 = s[21],
+                s22 = s[22],
+                s23 = s[23];
+            result[15] =
+                0 +
+                s15 * f4[0] +
+                s16 * f4[1] +
+                s17 * f4[2] +
+                s18 * f4[3] +
+                s19 * f4[4] +
+                s20 * f4[5] +
+                s21 * f4[6] +
+                s22 * f4[7] +
+                s23 * f4[8];
+            result[16] =
+                0 +
+                s15 * f4[9] +
+                s16 * f4[10] +
+                s17 * f4[11] +
+                s18 * f4[12] +
+                s19 * f4[13] +
+                s20 * f4[14] +
+                s21 * f4[15] +
+                s22 * f4[16] +
+                s23 * f4[17];
+            result[17] =
+                0 +
+                s15 * f4[18] +
+                s16 * f4[19] +
+                s17 * f4[20] +
+                s18 * f4[21] +
+                s19 * f4[22] +
+                s20 * f4[23] +
+                s21 * f4[24] +
+                s22 * f4[25] +
+                s23 * f4[26];
+            result[18] =
+                0 +
+                s15 * f4[27] +
+                s16 * f4[28] +
+                s17 * f4[29] +
+                s18 * f4[30] +
+                s19 * f4[31] +
+                s20 * f4[32] +
+                s21 * f4[33] +
+                s22 * f4[34] +
+                s23 * f4[35];
+            result[19] =
+                0 +
+                s15 * f4[36] +
+                s16 * f4[37] +
+                s17 * f4[38] +
+                s18 * f4[39] +
+                s19 * f4[40] +
+                s20 * f4[41] +
+                s21 * f4[42] +
+                s22 * f4[43] +
+                s23 * f4[44];
+            result[20] =
+                0 +
+                s15 * f4[45] +
+                s16 * f4[46] +
+                s17 * f4[47] +
+                s18 * f4[48] +
+                s19 * f4[49] +
+                s20 * f4[50] +
+                s21 * f4[51] +
+                s22 * f4[52] +
+                s23 * f4[53];
+            result[21] =
+                0 +
+                s15 * f4[54] +
+                s16 * f4[55] +
+                s17 * f4[56] +
+                s18 * f4[57] +
+                s19 * f4[58] +
+                s20 * f4[59] +
+                s21 * f4[60] +
+                s22 * f4[61] +
+                s23 * f4[62];
+            result[22] =
+                0 +
+                s15 * f4[63] +
+                s16 * f4[64] +
+                s17 * f4[65] +
+                s18 * f4[66] +
+                s19 * f4[67] +
+                s20 * f4[68] +
+                s21 * f4[69] +
+                s22 * f4[70] +
+                s23 * f4[71];
+            result[23] =
+                0 +
+                s15 * f4[72] +
+                s16 * f4[73] +
+                s17 * f4[74] +
+                s18 * f4[75] +
+                s19 * f4[76] +
+                s20 * f4[77] +
+                s21 * f4[78] +
+                s22 * f4[79] +
+                s23 * f4[80];
         };
     }
 }

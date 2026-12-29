@@ -1,3 +1,5 @@
+import { platform } from 'playcanvas';
+
 type Color = { r: number; g: number; b: number; a: number };
 
 const DEFAULT_BG_CLR: Color = { r: 0, g: 0, b: 0, a: 1 };
@@ -13,6 +15,9 @@ const sceneConfig = {
     lockedClr: DEFAULT_LOCKED_CLR,
     camera: {
         pixelScale: 1,
+        // On macOS Safari, submitting the canvas copy separately avoids intermittent
+        // black frames seen during camera movement with GPU timing enabled.
+        copyToCanvas: platform.name === 'osx' && platform.browserName === 'safari',
         multisample: false,
         fov: 85,
         exposure: 1.0,

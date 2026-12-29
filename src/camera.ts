@@ -1,4 +1,4 @@
-import type { BoundingBox, Quat } from 'playcanvas';
+import type { BoundingBox, Quat, WebgpuGraphicsDevice } from 'playcanvas';
 import {
     math,
     ADDRESS_CLAMP_TO_EDGE,
@@ -564,6 +564,9 @@ class Camera extends Element {
         this.warpTarget?.destroy();
         this.gizmoPass?.destroy();
         this.depthReducePass?.destroy();
+        scene.app.off('frameend', this.presentToCanvas, this);
+        this.finalPass?.renderTarget?.destroyTextureBuffers();
+        this.finalPass?.renderTarget?.destroy();
         this.finalPass?.destroy();
         this.camera.framePasses = null;
 
@@ -587,6 +590,16 @@ class Camera extends Element {
     serialize(serializer: Serializer) {
         serializer.packa(this.worldTransform.data);
         serializer.pack(this.fov, this.tonemapping, this.targetSize.width, this.targetSize.height);
+    }
+
+    // PlayCanvas has submitted the scene and resolved its timestamp queries
+    // before frameend. Copy on the same GPU queue in a separate submission.
+    private presentToCanvas() {
+        const device = this.scene.graphicsDevice as WebgpuGraphicsDevice;
+        if (!device.contextLost) {
+            device.copyRenderTarget(this.finalPass.renderTarget, null, true, false);
+            device.submit();
+        }
     }
 
     // handle the viewer canvas resizing
@@ -700,7 +713,27 @@ class Camera extends Element {
             this.gizmoPass.addLayer(scene.gizmoLayer, false, true);
             this.gizmoPass.addLayer(scene.gizmoLayer, true, false);
 
-            this.finalPass.init(null);
+            if (scene.config.camera.copyToCanvas) {
+                // Keep the timed final blit off the swapchain. Match the backbuffer
+                // even when the scene target is scaled or a capture overrides its size.
+                const target = new RenderTarget({
+                    colorBuffer: createTexture(
+                        'presentation',
+                        graphicsDevice.width,
+                        graphicsDevice.height,
+                        graphicsDevice.backBufferFormat
+                    ),
+                    depth: false
+                });
+                this.finalPass.init(target, { resizeSource: null });
+                this.finalPass.setClearColor(new Color(0, 0, 0, 0));
+                this.finalPass.onAfter = () => {
+                    // Idle ticks and offscreen captures must not present a stale frame.
+                    scene.app.once('frameend', this.presentToCanvas, this);
+                };
+            } else {
+                this.finalPass.init(null);
+            }
 
             // assign render passes to camera
             this.camera.framePasses = [
